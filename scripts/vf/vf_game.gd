@@ -23,7 +23,9 @@ const SAVE_KEYS := ["name", "prestige", "level", "xp", "money", "biome", "rod", 
 	"bait_stock", "inventory", "exotics", "hooks", "upgrades", "specials", "league", "perks", "charms", "pets",
 	"trips_without_pet", "boosts", "personal_boosters", "personal_until", "stats", "quest_day", "quest_progress",
 	"quest_claimed", "week_key", "week_trips", "week_hooks", "daily_last", "daily_streak"]
-const SAVE_VERSION := 1
+## 2 (the update after 1.0.0): six new achievements, whose "claimed" marks a 1.0.0 install would drop and re-upload (so
+## their rewards could be claimed twice). With 2, a 1.0.0 install refuses a newer cloud save and asks for the update.
+const SAVE_VERSION := 2
 const MAX_LEVEL := 25000
 
 var rng := RandomNumberGenerator.new()
