@@ -13,7 +13,7 @@ below, and on the owner's word the game side is released.
 ## The playable build
 
 - **Play link: https://foshfish.xyz/play** (free, no account needed, desktop and phone browsers).
-- Since 1.0.0 + the next release: a loading screen shows at once and the first visit downloads about 33 MB
+- Since 1.0.0 + the next release: a loading screen shows at once and the first visit downloads about 39 MB
   (it was about 50). Repeat visits load from the browser's cache.
 - Downloads (Windows, Android APK): https://github.com/iiafosh/fosh-and-fish/releases/latest
 

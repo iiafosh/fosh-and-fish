@@ -3946,7 +3946,8 @@ func _menu_note(kind: String) -> Array:
 			if Updater.state in ["available", "full_needed", "ready"]: return ["new!", C_GOOD]
 		"party":
 			if party != null and party.code != "":
-				return [("%d in your party" % (party.friends.size() + 1)) if party.state == "live" else "connecting", Color("#7c5cd6")]
+				if party.state != "live": return ["connecting", Color("#7c5cd6")]
+				return ["waiting for friends" if party.friends.is_empty() else "%d in your party" % (party.friends.size() + 1), Color("#7c5cd6")]
 		"account":
 			if not Backend.conflict.is_empty(): return ["choose a save", C_BAD]
 			if Backend.state == "signed_in": return [Backend.display_name, C_MUTED]
@@ -4121,7 +4122,7 @@ func _recording() -> bool:
 	var args := OS.get_cmdline_user_args()
 	return "--play-shots" in args or "--tour" in args or Backend.RECORDING_FLAGS.any(func(f): return f in args)
 
-## "Trending +50%" pill for today's FishTok trending fish (Fish Book)
+## the flame and "+50%" for today's FishTok trending fish (Fish Book): short, so a narrow card keeps the fish's name on one line
 func _trend_tag() -> Control:
 	var p := PanelContainer.new()
 	var sb := sbox(Color("#ff6a2b"), 999, 0, Color.TRANSPARENT, 0)
@@ -4133,7 +4134,7 @@ func _trend_tag() -> Control:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 3)
 	h.add_child(icon(ph("fire"), 13))
-	h.add_child(lbl("Trending +50%", 12, Color.WHITE))
+	h.add_child(lbl("+50%", 12, Color.WHITE))
 	p.add_child(h)
 	p.tooltip_text = "Trending on FishTok today: sells for +50% until midnight (UTC)"
 	return p

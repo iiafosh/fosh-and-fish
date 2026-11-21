@@ -49,6 +49,8 @@ const TABS := {
 		"Menu - Leaderboard (or L): the top fishers by prestige and level, and this week's Derby board. You need a free account to be on them."],
 		["Fish with friends", ["ui", "quests"],
 		"Menu - Friends: make a party and send the code to your friends. In the same biome you see each other's boats sail, live, and you hear about each other's new catches. Wave from the Friends panel. Other players who played lately also sail through your bay now and then: tap one to see who it is."],
+		["The story", ["ui", "menu/story"],
+		"Menu - Story: how a man who sold umbrellas became a fisherman and set off after the thing that ate his lunch, a page and a painting for every biome. A page opens by itself the first time you sail somewhere new (the first one when the tutorial ends), and every page you have reached can be read again here. A page still ahead says where it is and at which level."],
 		["Share", ["ui", "star"],
 		"Caught a shiny, or set a Derby score you're proud of? Press Share for a picture with your name and the game's link. On a phone it opens the share menu; on a computer it's saved in Pictures/fosh&fish and the text is copied."],
 	],
