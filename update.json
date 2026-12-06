@@ -1,29 +1,30 @@
 {
-  "version": "1.0.0",
-  "build": 20,
-  "base": 18,
+  "version": "1.1.0",
+  "build": 21,
+  "base": 21,
   "notes": [
-    "The Fishing Derby: 3-minute runs and a weekly board (Menu - Derby), with the Derby Cup hat for the top three",
-    "A Leaderboard of its own (Menu - Leaderboard, or L)",
-    "One Shop for everything, and a quieter Menu",
-    "Charms you can fill before you prestige, and chests that say what they gave",
-    "A calmer phone screen, and no more black box when the captain dances"
+    "A story: a page and a painting for every world (Menu - Story)",
+    "A new look for the whole game, and all 20 fish redrawn",
+    "Fish with friends, live (Menu - Friends), and other players' boats in your bay",
+    "Weather, hot spots, fish habits and the merchant's order of the day",
+    "Share cards, six new achievements and two secrets",
+    "The web game starts faster"
   ],
-  "date": "2026-11-12",
+  "date": "2026-12-06",
   "full_url": "https://github.com/iiafosh/fosh-and-fish/releases/latest",
   "patches": {
     "18": {
       "desktop": {
-        "url": "https://github.com/iiafosh/fosh-and-fish/releases/download/v1.0.0/fosh_fish-1.0.0-patch-desktop.pck",
-        "size": 2179100,
-        "sha256": "8d99c09d689efb722982110939650990adf843d003f0e3256c4a300442f7a3d9",
-        "sig": "mXB37Nd7JjV610CoADdSacTWg523NcfkSpAmgixV0MfBLv8OKSdnzaEz4qPio2ObiCV6PcwzecxsoNUwknc2XXsCX+gqdFL3LFeHmcVGsV83y+SK/HPA71J5jDzvTngh4ymDfjSIe3qbevCd44YvIj3zQrc1kY94FRlb/8uU5L4GsDj0dbvltEvjjf8eV6EhJ4HrSWmacgsAgp0WjcZ9I/3VjyZpERS1xXFnz8wgPFZ1qCJxKoy3gbeQDTHdy2RaQp0bQEPziio40C1z8Z1YrSUHlequikdwWYsjR7AAiaUwhMAUWnMsjpX0lJ+xYLKKvzpjxPnoAlpDEN3d5neU4g=="
+        "url": "https://github.com/iiafosh/fosh-and-fish/releases/download/dev-base-b21/fosh_fish-1.1.0-patch-desktop.pck",
+        "size": 12323432,
+        "sha256": "0a0c39bb0e603a6297491a2039e77cfc2e14d90618eddb35dfa06f2fad03d371",
+        "sig": "JdNRm4tnlUi/b4nPkGzK9pK78sBnH2IQuNh7J/EMn4WuNlgFd5ZBeJCHbOAgMNQMRbSdJPohwYP83S/RAe7a9yl0UrIBI7XdUMRs6ICIH4nYeF8pkKBiitfZlkz1ZxU0Ki6jo9vFywRxUxN1+TMJ2/j789wQCu/QvVYNhexyliwmnkA8+5ekjqzYvh50EII5GOMJbDbLIOG4OEXovVkqB5SjEBSvu92DJ+t1/aGjvWQR5IZPXBNTwusTLI03qIr8kZqjMz2D+N7Sy0K5C2Lvz0bjgKzqDpKNyY4OOz0uLwr/sztNU1/YJXPYOpEAvnxFpqf9vSihYpAEdgtMTjlWyA=="
       },
       "android": {
-        "url": "https://github.com/iiafosh/fosh-and-fish/releases/download/v1.0.0/fosh_fish-1.0.0-patch-android.pck",
-        "size": 2179100,
-        "sha256": "8d99c09d689efb722982110939650990adf843d003f0e3256c4a300442f7a3d9",
-        "sig": "mXB37Nd7JjV610CoADdSacTWg523NcfkSpAmgixV0MfBLv8OKSdnzaEz4qPio2ObiCV6PcwzecxsoNUwknc2XXsCX+gqdFL3LFeHmcVGsV83y+SK/HPA71J5jDzvTngh4ymDfjSIe3qbevCd44YvIj3zQrc1kY94FRlb/8uU5L4GsDj0dbvltEvjjf8eV6EhJ4HrSWmacgsAgp0WjcZ9I/3VjyZpERS1xXFnz8wgPFZ1qCJxKoy3gbeQDTHdy2RaQp0bQEPziio40C1z8Z1YrSUHlequikdwWYsjR7AAiaUwhMAUWnMsjpX0lJ+xYLKKvzpjxPnoAlpDEN3d5neU4g=="
+        "url": "https://github.com/iiafosh/fosh-and-fish/releases/download/dev-base-b21/fosh_fish-1.1.0-patch-android.pck",
+        "size": 12323432,
+        "sha256": "0a0c39bb0e603a6297491a2039e77cfc2e14d90618eddb35dfa06f2fad03d371",
+        "sig": "JdNRm4tnlUi/b4nPkGzK9pK78sBnH2IQuNh7J/EMn4WuNlgFd5ZBeJCHbOAgMNQMRbSdJPohwYP83S/RAe7a9yl0UrIBI7XdUMRs6ICIH4nYeF8pkKBiitfZlkz1ZxU0Ki6jo9vFywRxUxN1+TMJ2/j789wQCu/QvVYNhexyliwmnkA8+5ekjqzYvh50EII5GOMJbDbLIOG4OEXovVkqB5SjEBSvu92DJ+t1/aGjvWQR5IZPXBNTwusTLI03qIr8kZqjMz2D+N7Sy0K5C2Lvz0bjgKzqDpKNyY4OOz0uLwr/sztNU1/YJXPYOpEAvnxFpqf9vSihYpAEdgtMTjlWyA=="
       }
     }
   }
