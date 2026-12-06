@@ -4,22 +4,41 @@
 
 A cozy top-down fishing game inspired by the **Virtual Fisher** Discord bot. Cast, catch, sell,
 upgrade your rod and boat, travel through 7 biomes from the River to the Abyss, find pets and prestige.
-Made with **Godot 4**; all the art is rendered in **Blender**.
+Made with **Godot 4** by one developer working with AI tools: the fish and the story's paintings began as AI
+pictures, and the world, the boats and the captain are rendered in **Blender**. See
+[How AI helped make it](#-how-ai-helped-make-it).
 
 **Made by afosh** · [LinkedIn](https://www.linkedin.com/in/mostafa-kmal-3731453a9/) · [GitHub](https://github.com/iiafosh)
 
-## ▶️ Play (0.5 beta)
+## ▶️ Play (1.1)
 
 | Device | How |
 |---|---|
 | 🌐 **Browser** | Play instantly at **https://foshfish.xyz/play/** |
-| 🖥️ **Windows** | [Releases](https://github.com/iiafosh/fosh-and-fish/releases/latest) → `fosh_fish-0.5-windows.zip` → extract → `fosh_fish.exe` |
-| 📱 **Android** | [Releases](https://github.com/iiafosh/fosh-and-fish/releases/latest) → `fosh_fish-0.5-android.apk` → allow *Install unknown apps* |
-| 🐧 **Linux** | [Releases](https://github.com/iiafosh/fosh-and-fish/releases/latest) → `fosh_fish-0.5-linux.tar.gz` → `./fosh_fish.x86_64` |
+| 🖥️ **Windows** | [Releases](https://github.com/iiafosh/fosh-and-fish/releases/latest) → `fosh_fish-1.1.0-windows.zip` → extract → `fosh_fish.exe` |
+| 📱 **Android** | [Releases](https://github.com/iiafosh/fosh-and-fish/releases/latest) → `fosh_fish-1.1.0-android.apk` → allow *Install unknown apps* |
+| 🐧 **Linux** | [Releases](https://github.com/iiafosh/fosh-and-fish/releases/latest) → `fosh_fish-1.1.0-linux.tar.gz` → `./fosh_fish.x86_64` |
 
 No Godot or other install needed. After installing once, new versions arrive inside the game: **Menu → Updates**. How to play: [GUIDE.md](GUIDE.md) or press **G** in the game.
 What's new: [CHANGELOG.md](CHANGELOG.md).
-🎬 Watch the 0.5 update video: [YouTube cut](https://github.com/iiafosh/fosh-and-fish/releases/download/v0.5/fosh-and-fish-0.5-yt-16x9.mp4) · [Shorts](https://github.com/iiafosh/fosh-and-fish/releases/download/v0.5/fosh-and-fish-0.5-yt-9x16.mp4) · trailer: [widescreen](https://github.com/iiafosh/fosh-and-fish/releases/download/v0.5/fosh-and-fish-0.5-trailer-16x9.mp4) · [square](https://github.com/iiafosh/fosh-and-fish/releases/download/v0.5/fosh-and-fish-0.5-trailer-1x1.mp4) · [vertical](https://github.com/iiafosh/fosh-and-fish/releases/download/v0.5/fosh-and-fish-0.5-trailer-9x16.mp4)
+🎬 Videos from the 0.5 update: [YouTube cut](https://github.com/iiafosh/fosh-and-fish/releases/download/v0.5/fosh-and-fish-0.5-yt-16x9.mp4) · [Shorts](https://github.com/iiafosh/fosh-and-fish/releases/download/v0.5/fosh-and-fish-0.5-yt-9x16.mp4) · trailer: [widescreen](https://github.com/iiafosh/fosh-and-fish/releases/download/v0.5/fosh-and-fish-0.5-trailer-16x9.mp4) · [square](https://github.com/iiafosh/fosh-and-fish/releases/download/v0.5/fosh-and-fish-0.5-trailer-1x1.mp4) · [vertical](https://github.com/iiafosh/fosh-and-fish/releases/download/v0.5/fosh-and-fish-0.5-trailer-9x16.mp4)
+
+## 🤖 How AI helped make it
+
+fosh&fish is one developer's game, made with AI tools. The scripts behind each step are in this repo:
+
+- **The fish.** All 20 began as ChatGPT pictures (7 sheets). [`tools/art/make_fish.py`](tools/art/make_fish.py) cuts
+  each one out, keeps its painted face, bends its tail into 4 swim frames and paints its shiny twin.
+- **The story.** Seven pages with ChatGPT paintings ([`tools/art/make_story.py`](tools/art/make_story.py),
+  prompts in [docs/STORY.md](docs/STORY.md)). For the story videos, the open Wan 2.2 model makes the paintings move
+  ([`tools/video/animate.py`](tools/video/animate.py)) and the open Kokoro voice reads the pages aloud
+  ([`tools/video/voice.py`](tools/video/voice.py)), on a Colab GPU, for about $2 in all.
+- **The code.** Most of it was written with Claude Code, an AI coding assistant: the developer asks, plays, and keeps
+  only what works, and the tests catch the rest.
+- **The balance.** Simple rule bots ([`tools/reel_sim.gd`](tools/reel_sim.gd), [`tools/pace_sim.gd`](tools/pace_sim.gd))
+  play thousands of rounds to tune the difficulty. They are not machine learning.
+
+No AI runs inside the game itself.
 
 ## 💬 Feedback
 
