@@ -11,6 +11,10 @@ his lunch. One page for every biome. The words live in `scripts/vf/vf_story.gd` 
 - A page **opens by itself, once**, the first time you sail into its biome. The first page opens when the tutorial ends.
   If you are busy (a panel, Reel it in!, a Derby run), it waits in the Menu with a "new page!" note and a number on the
   Menu button.
+- **The page moves.** The painting drifts like a slow camera, a little life floats over it (`AIR` in vf_story.gd:
+  bubbles, sparks, wisps, stars or spores), and the words come in a line at a time. **Things in it answer a tap**:
+  five in each painting (`SPOTS`: where they are in the painting's own 1200x800 pixels, and their line). The corner of
+  the picture counts how many have been found; that count lasts the session and isn't saved.
 - A page you have read stays yours after a prestige.
 - Which pages were read is saved as `story` (a list of biome names). An older version of the game drops it, and then the
   pages simply open once more: no need to raise the save format for it.

@@ -1758,6 +1758,25 @@ func _test_story() -> void:
 		for ln in c.lines:
 			if String(ln).length() < 12 or String(ln).length() > 130: fine = false
 	check(fine, "every page has a title and four to six lines that fit its card")
+	var spots_ok: bool = S.SPOTS.size() == S.CHAPTERS.size() and S.AIR.size() == S.CHAPTERS.size()
+	for c in S.CHAPTERS:
+		var list: Array = S.SPOTS.get(c.biome, [])
+		if list.size() < 3: spots_ok = false
+		for s in list:
+			if s[0] < 0 or s[0] > S.PAINT.x or s[1] < 0 or s[1] > S.PAINT.y or s[2] < 30 or s[2] > 200: spots_ok = false
+			if String(s[3]).length() < 6 or String(s[3]).length() > 64: spots_ok = false
+	check(spots_ok, "every painting has a little life over it and three or more things to tap, inside the picture, each with a short line")
+	var pic := TextureRect.new()
+	pic.texture = ImageTexture.create_from_image(Image.create_empty(1200, 800, false, Image.FORMAT_RGB8))
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE    # (as on the page: otherwise it keeps the painting's own size)
+	pic.size = Vector2(450, 300)
+	check(S.to_painting(pic, Vector2(225, 150)).distance_to(Vector2(600, 400)) < 0.5, "the middle of the page is the middle of the painting")
+	pic.size = Vector2(450, 240)                       # (wider than the painting: its top and bottom are cut)
+	pic.pivot_offset = Vector2(140, 100)
+	pic.scale = Vector2(1.07, 1.07)
+	var there: Vector2 = S.from_painting(pic, Vector2(735, 530))
+	check(S.to_painting(pic, there).distance_to(Vector2(735, 530)) < 0.5, "a tap finds the same spot in the painting through the slow camera and the crop")
+	pic.free()
 	var g = load("res://scripts/vf/vf_game.gd").new()
 	g.autosave = false
 	root.add_child(g)

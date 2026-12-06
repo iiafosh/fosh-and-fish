@@ -4,6 +4,10 @@
 
 ## Coming next
 
+- **The story moves.** Each painting drifts like a slow camera, with bubbles, sparks, wisps, stars or glowing spores floating over it, and the words come in one line at a time. Tap the paintings: five things in each have something to say ("Sandwich, tomato, juice. For now."), and the corner of the picture counts how many you have found.
+
+## 1.1.0 — a story, a new look, and fishing with friends (6 December 2026)
+
 - **A story.** The fisherman has one now, a page and a painting for every biome: how a man who sold umbrellas caught one small fish, lost his lunch to something as long as the river, and never went home. A page opens the first time you sail somewhere new (the first one when the tutorial ends), and Menu → Story keeps them all, with a note when a new page is waiting. The last page is at the bottom of everything, where the Leviathan sleeps on a thousand rubber ducks.
 - **Where you cast matters now.** Rings turn up on the water: a school of fish (more fish), a big shadow (rarer fish) and gold glints (coins and a better chance of a chest). Cast into one for its bonus, and hit the small ring in the middle for a BULLSEYE, worth double. Some turn up out of reach, so you sail to them.
 - **Weather.** Every biome has a sky of its own: rain, storms and fog on the River and the Ocean, falling ash at the Volcano, meteor showers in Space, auroras, and a glow bloom in the Abyss. Weather comes and goes and changes the catch a little: more fish in rain, rarer fish in a storm, more chests in fog. Lightning can stun a school, right where it hits.
