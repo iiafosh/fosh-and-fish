@@ -101,6 +101,7 @@ var _drag := {}                # finger drag-to-scroll on a menu (phones), see _
 var _fling := 0.0              # px/s the menu keeps scrolling after a flick
 var _drag_cancel := false      # while sending the synthetic "pointer left" events
 var ui_k := 1.0                # interface scale (bigger on phones, see _update_ui_scale)
+var _sim_notch := 0.0          # --notch=N: pretend a front camera takes N px at the top (captures)
 var _sim_touch := false        # --touch: behave like a phone (captures on a desktop)
 var _sim_dp := 0.0             # --ui-dp=N: pretend the screen's short side is N dp (captures)
 var launcher: Control          # the title screen (vf_launcher.gd) until the player presses Play
@@ -122,6 +123,7 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a == "--touch": _sim_touch = true
 		elif a.begins_with("--ui-dp="): _sim_dp = float(a.substr(8))
+		elif a.begins_with("--notch="): _sim_notch = float(a.substr(8))
 	_update_ui_scale()
 	get_window().size_changed.connect(_update_ui_scale)
 	_build()
@@ -512,6 +514,7 @@ func _update_ui_scale() -> void:
 	_layout_panel.call_deferred()
 	_layout_upright.call_deferred()
 	_hud_words.call_deferred()
+	if overlay != null and overlay.visible and _panel_kind == "settings": _render_panel.call_deferred()      # (its rows fit the width)
 
 ## 1.1, phones: the top-right pills are just their icons and badges (with their words the top of the screen was busy)
 func _hud_words() -> void:
@@ -557,7 +560,7 @@ func _layout_panel() -> void:
 		panel_box.anchor_bottom = 1.0
 		panel_box.offset_left = 8
 		panel_box.offset_right = -8
-		panel_box.offset_top = 6
+		panel_box.offset_top = 6 + notch()
 		panel_box.offset_bottom = -6
 		if sb: sb.set_content_margin_all(14)
 	else:
@@ -577,8 +580,16 @@ func _layout_panel() -> void:
 func upright() -> bool:
 	return is_touch() and get_viewport_rect().size.y > get_viewport_rect().size.x
 
+## Android draws the game behind the front camera: upright, what's at the top starts below it
+func notch() -> float:
+	if not upright(): return 0.0
+	if OS.get_name() != "Android": return _sim_notch
+	return DisplayServer.get_display_safe_area().position.y * get_viewport_rect().size.y / maxf(1.0, DisplayServer.window_get_size().y)
+
 func _layout_upright() -> void:
 	var up := upright()
+	hud_col.position.y = 12 + notch()
+	top_right.offset_top = 12 + notch()
 	# (at the left over the big buttons: in the middle it would lie under the small pills beside the cast button)
 	sell_btn.grow_horizontal = Control.GROW_DIRECTION_END if up else Control.GROW_DIRECTION_BOTH
 	sell_btn.anchor_left = 0.0 if up else 0.5
@@ -588,7 +599,7 @@ func _layout_upright() -> void:
 	sell_btn.offset_bottom = -140 if up else -16
 	sell_btn.offset_top = sell_btn.offset_bottom
 	toast_box.offset_bottom = -198 if up else -78
-	card.offset_top = 134 if up else 62
+	card.offset_top = 134 + notch() if up else 62.0
 
 func pill_box(light: bool, pad_h := 12, pad_v := 6) -> StyleBoxFlat:
 	if skin.on(): return skin.pill_box(light, pad_h, pad_v)
@@ -3257,6 +3268,27 @@ func _setting_row(title: String, sub: String, on: bool, on_key: String, vol: flo
 	h.add_child(t)
 	panel_body.add_child(p)
 
+## a setting with a few answers: `pick` gets the one that's tapped
+func _choice_row(title: String, sub: String, options: Array, now, pick: Callable) -> void:
+	var us := PanelContainer.new()
+	us.add_theme_stylebox_override("panel", sbox(C_PANEL2, 12, 0, Color.TRANSPARENT, 12))
+	var uh := HBoxContainer.new()
+	uh.add_theme_constant_override("separation", 10)
+	us.add_child(uh)
+	var uv := VBoxContainer.new()
+	uv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	uv.add_child(lbl(title, 18))
+	var usub := lbl(sub, 13, C_MUTED)
+	usub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	uv.add_child(usub)
+	uh.add_child(uv)
+	for o in options:
+		var b := btn(o[1], C_TEAL if str(now) == str(o[0]) else C_NEUTRAL, 15, 76 if upright() else 96)
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		b.pressed.connect(func(): pick.call(o[0]))
+		uh.add_child(b)
+	panel_body.add_child(us)
+
 func _panel_settings() -> void:
 	var A = AudioManager
 	# catch mode: Relax / Reel it in!
@@ -3282,6 +3314,10 @@ func _panel_settings() -> void:
 			_render_panel())
 		ch.add_child(b)
 	panel_body.add_child(cm)
+	if is_touch():
+		_choice_row("Phone screen", "Auto turns with your phone", [["auto", "Auto"], ["up", "Upright"], ["side", "Sideways"]], A.phone_turn, func(v):
+			A.set_option("phone_turn", v)
+			_render_panel())
 	_setting_row("Music", "The soundtrack by %s (pick tracks on the Radio, in the Menu)" % A.COMPOSER, A.music_on, "music_on", A.music_volume, "music_volume")
 	_setting_row("Sound effects", "Casting, splashes, clicks, level-ups", A.sfx_on, "sfx_on", A.sfx_volume, "sfx_volume")
 	if is_touch() and not OS.has_feature("web_ios"): _setting_row("Vibration", "A soft buzz for bites, catches and pokes", A.vibration_on, "vibration_on")   # (Safari can't vibrate)
@@ -3293,30 +3329,10 @@ func _panel_settings() -> void:
 		if notify.permission() == "denied": sub = "Notifications are blocked for this site: allow them in your browser's site settings"
 		_setting_row("Reminders", sub, A.notify_on, "notify_on")
 	# interface size: text, buttons and menus (the game world is framed the same)
-	var us := PanelContainer.new()
-	us.add_theme_stylebox_override("panel", sbox(C_PANEL2, 12, 0, Color.TRANSPARENT, 12))
-	var uh := HBoxContainer.new()
-	uh.add_theme_constant_override("separation", 10)
-	us.add_child(uh)
-	var uv := VBoxContainer.new()
-	uv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	uv.add_child(lbl("Interface size", 18))
-	var usub := lbl("Text, buttons and menus", 13, C_MUTED)
-	usub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	uv.add_child(usub)
-	uh.add_child(uv)
-	for o in [[0.85, "Smaller"], [1.0, "Normal"], [1.15, "Bigger"]]:
-		var on := is_equal_approx(A.ui_size, o[0])
-		var b := btn(o[1], C_TEAL if on else C_NEUTRAL, 15, 76 if upright() else 96)
-		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var size_k: float = o[0]
-		b.pressed.connect(func():
-			A.ui_size = size_k
-			A.save_settings()
-			_update_ui_scale()
-			_render_panel.call_deferred())
-		uh.add_child(b)
-	panel_body.add_child(us)
+	_choice_row("Interface size", "Text, buttons and menus", [[0.85, "Smaller"], [1.0, "Normal"], [1.15, "Bigger"]], A.ui_size, func(v):
+		A.ui_size = v
+		A.save_settings()
+		_update_ui_scale())
 	var keys := lbl("Shortcuts: Space/F cast · WASD/arrows sail · E sell · 1-9 menus · G guide · O settings · Esc close", 13, C_MUTED)
 	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel_body.add_child(keys)

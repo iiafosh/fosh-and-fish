@@ -67,6 +67,7 @@ var sfx_on := true
 var sfx_volume := 0.8
 var fullscreen := false
 var ui_size := 1.0           # interface size: 0.85 smaller, 1.0 normal, 1.15 bigger (Settings)
+var phone_turn := "auto"      # phones: "auto" turns with the phone, "up" stays upright, "side" stays sideways (Settings)
 var notify_on := false       # reminders while the game is in the background (vf_notify.gd; asks the browser first)
 var scenery_fx := true       # moving water, wind, reflections, clouds and nightfall (Settings; off for weak devices)
 var vibration_on := true     # the phone buzzes when something happens (vf_haptics.gd)
@@ -130,6 +131,7 @@ func load_settings() -> void:
 	sfx_volume = cf.get_value("audio", "sfx_volume", sfx_volume)
 	fullscreen = cf.get_value("display", "fullscreen", fullscreen)
 	ui_size = clampf(float(cf.get_value("display", "ui_size", ui_size)), 0.7, 1.4)
+	phone_turn = str(cf.get_value("display", "phone_turn", phone_turn))
 	notify_on = bool(cf.get_value("game", "notify_on", notify_on))
 	scenery_fx = bool(cf.get_value("display", "scenery_fx", scenery_fx))
 	vibration_on = bool(cf.get_value("game", "vibration_on", vibration_on))
@@ -142,6 +144,7 @@ func save_settings() -> void:
 	cf.set_value("audio", "sfx_volume", sfx_volume)
 	cf.set_value("display", "fullscreen", fullscreen)
 	cf.set_value("display", "ui_size", ui_size)
+	cf.set_value("display", "phone_turn", phone_turn)
 	cf.set_value("game", "notify_on", notify_on)
 	cf.set_value("display", "scenery_fx", scenery_fx)
 	cf.set_value("game", "vibration_on", vibration_on)
@@ -155,6 +158,10 @@ func apply_settings() -> void:
 		var want := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
 		if DisplayServer.window_get_mode() != want and not (want == DisplayServer.WINDOW_MODE_WINDOWED and DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_MAXIMIZED):
 			DisplayServer.window_set_mode(want)
+	if OS.get_name() == "Android":
+		DisplayServer.screen_set_orientation({"up": DisplayServer.SCREEN_SENSOR_PORTRAIT, "side": DisplayServer.SCREEN_SENSOR_LANDSCAPE}.get(phone_turn, DisplayServer.SCREEN_SENSOR))
+	elif OS.has_feature("web_android") or OS.has_feature("web_ios"):       # (a browser won't lock the screen: the page turns the game, assets/web/shell.html)
+		JavaScriptBridge.eval("window.fishTurn && fishTurn(%s)" % JSON.stringify(phone_turn), true)
 
 func _set_bus(bus: String, on: bool, vol: float) -> void:
 	var i := AudioServer.get_bus_index(bus)

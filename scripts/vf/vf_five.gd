@@ -92,7 +92,7 @@ func _show_hud() -> void:
 func _place_hud() -> void:
 	_hud.reset_size()
 	_hud.position = Vector2((m.size.x - _hud.size.x) * 0.5, 2.0 if m.compact() else 10.0)
-	if m.upright(): _hud.position = Vector2(m.size.x - _hud.size.x - 14.0, 134.0)
+	if m.upright(): _hud.position = Vector2(m.size.x - _hud.size.x - 14.0, 134.0 + m.notch())
 
 func _strip(px: int) -> HBoxContainer:
 	var h := HBoxContainer.new()

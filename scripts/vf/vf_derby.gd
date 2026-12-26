@@ -165,7 +165,7 @@ func _update_hud() -> void:
 	_hud_score.text = "%s pts%s" % [VF.commas(score), ("   x%d" % combo) if combo >= 2 else ""]
 	_hud.reset_size()
 	_hud.position = Vector2((m.size.x - _hud.size.x) * 0.5, 2.0 if m.compact() else 10.0)
-	if m.upright(): _hud.position = Vector2(m.size.x - _hud.size.x - 14.0, 134.0)      # (the money and the buttons fill the top there)
+	if m.upright(): _hud.position = Vector2(m.size.x - _hud.size.x - 14.0, 134.0 + m.notch())      # (the money and the buttons fill the top there)
 
 func _show_big(text: String) -> void:
 	if _big == null or not is_instance_valid(_big): return
