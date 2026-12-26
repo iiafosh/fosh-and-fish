@@ -145,7 +145,7 @@ func _ready() -> void:
 	VF.changed.connect(_refresh)
 	VF.trip_done.connect(_on_trip)
 	VF.trip_done.connect(_tok_on_trip)
-	VF.order_new.connect(func(o: Dictionary): _toast("The merchant's order today: %s. It's in the Fish Book." % VF.order_text(o), "quest"))
+	VF.order_new.connect(func(o: Dictionary): _toast("The merchant wants %s" % VF.order_text(o), "quest"))
 	VF.leveled_up.connect(func(lvl: int, _money: int):
 		if lvl % 5 == 0: tok_react("level", {"n": lvl, "biome": VF.biome}))
 	stage.night_changed.connect(func(_on): AudioManager.music_place(VF.biome, stage.night_music()))
@@ -1119,11 +1119,20 @@ const DOORS := [["shop", "Shop", "shop", "1"], ["biomes", "Map", "map", "2"], ["
 
 func _door(kind: String, word: String, pic: String, key: String) -> Button:
 	var b := pill_button("", word, key)          # (a pill's colours and its badge)
-	b.icon = icon_for("ui", "menu/" + pic)
+	var t: Texture2D = icon_for("ui", "menu/" + pic)
+	if t:                                        # (the picture without its empty edges)
+		var at := AtlasTexture.new()
+		at.atlas = t
+		var img := t.get_image()
+		if img.is_compressed(): img.decompress()
+		var u := img.get_used_rect()
+		var side := maxi(u.size.x, u.size.y)      # (square, so the three words sit on one line)
+		at.region = Rect2(u.get_center() - Vector2i(side, side) / 2, Vector2(side, side))
+		b.icon = at
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 	b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	b.add_theme_constant_override("icon_max_width", 58)
+	b.add_theme_constant_override("icon_max_width", 64)
 	b.add_theme_constant_override("h_separation", 0)
 	b.add_theme_font_size_override("font_size", 16)
 	if skin.on(): b.add_theme_font_override("font", skin.bold())
@@ -1388,10 +1397,14 @@ func _toast(text: String, kind: String) -> void:
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	toast_box.add_child(p)
+	var room := size.x - 2.0 * ((doors["inventory"] as Control).get_global_rect().end.x - global_position.x + 28.0)      # (between the buttons: a long one wraps)
+	if tl.get_minimum_size().x > room:
+		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tl.custom_minimum_size.x = room
 	while toast_box.get_child_count() > 3:
 		toast_box.get_child(0).free()
 	var tw := p.create_tween()
-	tw.tween_interval(3.0)
+	tw.tween_interval(maxf(3.0, text.length() * 0.055))                    # (time to read it)
 	tw.tween_property(p, "modulate:a", 0.0, 0.6)
 	tw.tween_callback(p.queue_free)
 
@@ -1719,7 +1732,7 @@ func _close_panel() -> void:
 func _render_panel() -> void:
 	_clear(panel_tabs)
 	_clear(panel_body)
-	var titles := {"inventory": "Fish Book", "shop": "Shop", "biomes": "Biomes", "charms": "Charms", "pets": "Pets",
+	var titles := {"inventory": "Fish Book", "shop": "Shop", "biomes": "Map", "charms": "Charms", "pets": "Pets",
 		"boosts": "Boosts", "quests": "Quests & Daily", "prestige": "Prestige", "stats": "Buffs & Odds", "guide": "Guide", "settings": "Settings", "update": "Updates", "menu": "Menu", "account": "Account",
 		"store": "Store", "events": "Events", "fleet": "Fleet", "daily": "Daily Rewards", "radio": "Radio", "wanted": "Wanted",
 		"achievements": "Achievements", "aquarium": "Aquarium", "derby": "Fishing Derby", "leaderboard": "Leaderboard",
@@ -1953,17 +1966,20 @@ func _panel_shop() -> void:
 			var g := _grid(2)
 			var later := 0                                 # (rods for a much higher level: just how many)
 			var ahead := 0
-			for r in VFData.ROD_ORDER:
+			# the one in your hand and your best other one, then what you could buy, then the old ones
+			var old: Array = VFData.ROD_ORDER.filter(func(r): return r in VF.owned_rods and r != VF.rod)
+			old.reverse()
+			for r in [VF.rod] + old.slice(0, 1) + VFData.ROD_ORDER.filter(func(r): return not r in VF.owned_rods) + old.slice(1):
 				var d: Dictionary = VFData.RODS[r]
 				if not (r in VF.owned_rods):
 					if VFData.is_exclusive_rod(r) and not unlocked("Pearls"): continue
 					if VF.level < d.level or (not VFData.is_exclusive_rod(r) and d.cost > VF.money): ahead += 1
-					if ahead > 4 and VF.prestige == 0:
+					if ahead > 3 and VF.prestige == 0:
 						later += 1
 						continue
 				var desc := "%d to %d fish a cast\n%s" % [d.min, d.max, "Works everywhere" if d.biomes.size() >= 7 else "For: " + ", ".join(d.biomes)]
 				if d.tc > 0.05: desc += "\nMore treasure (%s%%)" % str(snappedf(d.tc * 100.0, 0.1))
-				if VF.catch_mode == "reel": desc += "\nReel power %d of 10" % int(round(VFData.rod_reel_power(r) * 10.0))
+				if VF.catch_mode == "reel" and VF.level >= 10: desc += "\nReel power %d of 10" % int(round(VFData.rod_reel_power(r) * 10.0))
 				var right: Control
 				if r in VF.owned_rods:
 					right = _act("Equipped" if VF.rod == r else "Equip", C_GOOD if VF.rod == r else Color("#2f8f9e"),
@@ -2088,7 +2104,7 @@ func _panel_biomes() -> void:
 		var v := VBoxContainer.new()
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v.add_child(lbl("%s  •  Level %d" % [b, d.level], 18, d.accent.darkened(0.3)))
-		v.add_child(lbl("+%.1fs cooldown • %s%% fish catch rate" % [d.cd_add, str(d.catch_rate * 100.0)], 13, C_MUTED))
+		v.add_child(lbl("The most fish a cast" if d.catch_rate >= 1.0 else "Fewer fish a cast, worth much more  ·  %s s longer wait" % str(d.cd_add).trim_suffix(".0"), 13, C_MUTED))
 		var fr := HBoxContainer.new()
 		for f in d.fish:
 			var fi := icon(icon_for("fish", f), 36)
@@ -2385,6 +2401,10 @@ func _check_capture() -> void:
 		var bt = load("res://scripts/net/backend_test.gd").new()
 		await bt.run(self, dir)
 		get_tree().quit(1 if bt.fails > 0 else 0)
+		return
+	if "--sea-clip" in OS.get_cmdline_user_args():
+		await sail.sea_clip()
+		get_tree().quit()
 		return
 	if "--sea-test" in OS.get_cmdline_user_args():
 		await sail.sea_test(dir)

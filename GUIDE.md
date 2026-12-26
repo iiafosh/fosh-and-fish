@@ -1,4 +1,4 @@
-# fosh&fish — Player Guide (v0.1 beta)
+# fosh&fish — Player Guide
 
 **Made by afosh** — [LinkedIn](https://www.linkedin.com/in/mostafa-kmal-3731453a9/) · [GitHub](https://github.com/iiafosh)
 
@@ -13,9 +13,10 @@ travel through 7 biomes and prestige for permanent power.
 | Do this | How |
 |---|---|
 | **Cast** | Tap/click the water, press **FISH**, or press **Space / F** |
-| **Sell** | Press **SELL** or **S** — sells everything in your hold |
-| **Shop** | Tap the **fish shop on the island** (teal roof, golden fish) or the **Shop** button |
-| **Menus** | Buttons bottom-right, or keys **1–9**; **G** opens this guide in-game |
+| **Sail** | Drag your boat, or **WASD / the arrow keys**. Go south for the open sea and its islands |
+| **Sell** | Press **SELL** or **E** — sells everything in your hold |
+| **Shop** | Tap the **fish shop on the island** (teal roof, golden fish) or the big **Shop** button, bottom-left |
+| **Menus** | **Shop**, **Map** and **Fish Book** are bottom-left, the rest is in **Menu** (top-right). Or keys **1–9**; **G** opens this guide in-game |
 | **Close a menu** | **Esc**, the ✕, or tap outside it |
 
 Every cast catches several fish at once. After a cast there's a short **cooldown** (the green bar
@@ -87,7 +88,7 @@ Higher biomes give fewer fish per cast but each is worth far more.
 - Chests give money, XP and **exotic fish**: Gold & Emerald (Lv10), Lava (Lv50), Diamond (Lv100).
   Tap the **wallet** next to your money to see them.
 - From **level 20** Rare+ chests drop **charms** (8 types). Tier *n* of a charm costs *n* charms.
-  They make you stronger; no rebirth needs them.
+  They make you stronger, and a rebirth needs every one of them maxed.
 
 ### Pets
 Pets **can't be bought** — each cast has a **1 in 10,000** chance (more with Support Bait and at
@@ -95,17 +96,17 @@ higher prestige). The equipped pet gains XP as you fish. Puffer = fish catch, Ze
 Dolphin = XP + treasure, Axolotl = treasure quality, Tuna = a bit of everything.
 
 ### Boosts, workers, quests & daily
-- **Boosts** (Lv10, Boosts menu): Fish boost, Treasure boost and **Workers** that fish for you.
+- **Boosts** (Lv10, **Shop → Boosts**): Fish boost, Treasure boost and **Workers** that fish for you.
   Gold fish = short boosts, Emerald fish = long ones. Save Gold fish for Statistician later.
 - **Quests** reset daily: level-ups, fish caught and chests found pay money and XP.
   The **league quest** pays **10 Hooks**, and every 500 trips in a week pays 10 more.
-- **Daily reward** (Lv10): claim once a day; keep the streak (within 48h) for bigger rewards.
+- **Daily reward** (Lv3): claim once a day; keep the streak (within 48h) for bigger rewards.
 
 ---
 
 ## 4. Prestige
 
-Your first rebirth comes at **Level 60 + $5M**: open **Prestige → Prestige**. You restart from level 1 but keep
+Your first rebirth comes at **Level 60 + $5M + every charm maxed**: open **Prestige → Prestige**. You restart from level 1 but keep
 **pets, Hooks, league upgrades and prestige perks**, and get **1 Azure Fish**. Each rebirth after that asks for a little
 more and takes a little longer: the second (Level 78 + $11M) about 6 hours, and about 10% more each time after it.
 
@@ -129,12 +130,12 @@ community buy order for P1–P160 (your current prestige is highlighted). First 
 ---
 
 ## 6. Platforms & saves
-- **Windows:** unzip and run `fosh_fish.exe` (no install needed). If Windows SmartScreen warns, click *More info → Run anyway* (the beta isn't code-signed).
+- **Windows:** unzip and run `fosh_fish.exe` (no install needed). If Windows SmartScreen warns, click *More info → Run anyway* (the game isn't code-signed).
 - **Linux:** extract the `.tar.gz` and run `./fosh_fish.x86_64`.
-- **Android:** copy `fosh_fish-0.1-beta-android.apk` to the phone, open it and allow *Install unknown apps* when asked. Android 7.0 or newer.
+- **Android:** copy the `.apk` to the phone, open it and allow *Install unknown apps* when asked. Android 7.0 or newer.
 - **Browser:** open the web version; on iPhone/iPad use it in Safari and *Add to Home Screen*.
 - The game **autosaves** every 20 seconds and when you close it. Each device/browser has its own save.
-  **Buffs → Reset save…** wipes progress (asks twice).
+  **Settings → Reset save…** wipes progress (asks twice).
 
 ## 7. Feedback
 Found a bug or have an idea? Open **Guide → Feedback** in-game (or press **G**), pick a category,

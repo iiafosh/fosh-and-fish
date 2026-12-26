@@ -4,6 +4,11 @@
 
 ## Coming next
 
+- **Everything is easy to find.** Three big buttons, Shop, Map and Fish Book, are always in the corner. A new player sees only those, the Menu and the cast button; the rest arrives as you level up, with a word about what it is. The Shop went from ten tabs to eight, starts with three, and shows the rod in your hand and the next few you can save for. Its cards say what a rod does in plain words.
+- **A real sea.** Each world is four times as big. Sail south out of the bay and there are islands: a pirate camp, a crashed saucer, a sleeping volcano... three in each world. The camera follows your boat, and an arrow points back to the shop, or to a spot where the fish are biting.
+- **Better boats.** They pick up speed on a straight course, lean into their turns, leave a proper wake and glide to a stop. Every better boat is faster.
+- **Ducks follow you home.** Sail over a rubber duck and it swims along behind you. Bring them to the shop: the more at once, the more you get. The shopkeeper calls them staff now.
+- **Sums that were wrong.** Finds, bounties, the merchant's orders and hats were priced as if every world had as many fish as the River: in the Abyss that was 107 times too much. They pay what they say now. The daily level-up quest paid again and again if you gained many levels at once. New Year no longer wipes the week's progress, and a clock that was wrong once no longer locks the daily reward. The daily reward is ready again after 20 hours, so it doesn't come later every day.
 - **The story moves.** Each painting drifts like a slow camera, with bubbles, sparks, wisps, stars or glowing spores floating over it, and the words come in one line at a time. Tap the paintings: five things in each have something to say ("Sandwich, tomato, juice. For now."), and the corner of the picture counts how many you have found.
 
 ## 1.1.0 — a story, a new look, and fishing with friends (6 December 2026)

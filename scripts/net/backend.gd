@@ -45,7 +45,6 @@ var op := ""                    # what "busy" is doing: sign_in, sign_up, restor
 var message := ""               # the last friendly status line for the panel
 var message_kind := ""          # error | info | good
 var reset_sent_to := ""         # after "forgot password": where the code went
-var need_new_password := false  # web: arrived from a password-reset email link
 var renaming := false
 
 var user_id := ""
@@ -232,19 +231,6 @@ func reset_password(mail: String, code: String, new_password: String) -> void:
 	var u := await _http(PUT, "/auth/v1/user", {"password": new_password}, PackedStringArray(), _access)
 	reset_sent_to = ""
 	await _signed_in(d, "Password changed. Welcome back!" if u.ok else "Signed in, but the new password wasn't saved: " + friendly_error(u))
-
-## Web: arrived from a password-reset link (already signed in) and chose a new password.
-func change_password(new_password: String) -> void:
-	var bad := validate_password(new_password)
-	if bad != "":
-		_say(bad, "error")
-		return
-	var r := await _authed(PUT, "/auth/v1/user", {"password": new_password})
-	if r.ok:
-		need_new_password = false
-		_say("Password changed.", "good")
-	else:
-		_say(friendly_error(r), "error")
 
 func rename(name: String) -> void:
 	name = name.strip_edges()
@@ -827,7 +813,6 @@ func _forget() -> void:
 	sync_error = ""
 	dirty = false
 	_cloud_newer = false
-	need_new_password = false
 	_save_account()
 
 
@@ -962,7 +947,6 @@ func _web_link() -> bool:
 		if _refresh_token != "": restore_session.call_deferred()
 		return true
 	_refresh_token = str(q.refresh_token)
-	need_new_password = str(q.get("type", "")) == "recovery"
 	restore_session.call_deferred()
 	return true
 

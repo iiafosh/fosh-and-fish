@@ -358,7 +358,7 @@ func _draw(dt: float) -> void:
 			f.shown = to
 		var cur: Vector2 = f.shown
 		var step := to - cur
-		var go := minf(step.length(), 240.0 * dt)
+		var go := minf(step.length(), maxf(240.0, step.length() * 2.5) * dt)      # (keeps up with a fast boat)
 		if go > 0.5:
 			var flip := step.x < -2.0
 			var r: TextureRect = f.node

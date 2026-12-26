@@ -219,7 +219,7 @@ func _fill_back() -> void:
 		cell.tooltip_text = f
 		row.add_child(cell)
 	v.add_child(row)
-	var note: Label = m.lbl("Crews fish at %d%% while you're away, for up to %s. More: Fleet - Upgrades" % [int(round(VF.offline_rate() * 100.0)), dur(VF.offline_cap_secs())], 12, Color(1, 1, 1, 0.55))
+	var note: Label = m.lbl("Crews fish at %d%% while you're away, for up to %s. More: Shop - Fleet" % [int(round(VF.offline_rate() * 100.0)), dur(VF.offline_cap_secs())], 12, Color(1, 1, 1, 0.55))
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(note)
 	var btns := HBoxContainer.new()

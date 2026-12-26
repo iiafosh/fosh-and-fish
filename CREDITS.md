@@ -21,6 +21,7 @@ and so are the flying gulls and the crabs (`tools/blender/vf_life.py`).
 | [Nature Kit](https://kenney.nl/assets/nature-kit) | Kenney | CC0 | Palms, flowers, stumps, lily pads in scenes |
 | [Watercraft Kit](https://kenney.nl/assets/watercraft-kit) | Kenney | CC0 | Buoys, the moored rowboat, and the Rowboat, Fishing Boat, Speedboat, Pontoon, Sailboat, Yacht, Cruiser and Cruise Ship hulls |
 | [Pirate Kit](https://kenney.nl/assets/pirate-kit) | Kenney | CC0 | Gold Boat (galleon), Sky Cruiser hull, Dark Explorer (ghost ship), barrels and crates at the shop |
+| [Space Kit](https://kenney.nl/assets/space-kit), [Survival Kit](https://kenney.nl/assets/survival-kit) | Kenney | CC0 | Rocks, wrecks and camps on the islands out at sea (`tools/blender/vf_isles.py`) |
 | [Cruise Ship](https://poly.pizza/m/yq9EKmEmfC), [Spaceship](https://poly.pizza/m/uCeLfsdmNP) | Quaternius | CC0 | Luxury Yacht, space cruiser parts |
 | [Cruise ship](https://poly.pizza/m/dgLCxDWhnZQ), [Blimp](https://poly.pizza/m/cGHU2Pu0Ytf), [Satellite](https://poly.pizza/m/1C3zb8Q9USk), [Flying saucer](https://poly.pizza/m/6hu2h8v78mO), [Submarine](https://poly.pizza/m/8PgPdFGg3MO) | Poly by Google | [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Boat parts: Sky Cruiser balloon, Satellite, Alien Raft, Alien Submarine, Abyssal Surveyor (recolored, cel-shaded) |
 | [Space Shuttle Orbiter](https://poly.pizza/m/bIAMfx1bHVY) | Zoe XR | [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Space Shuttle boat |

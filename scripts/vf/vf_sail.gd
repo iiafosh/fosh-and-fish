@@ -355,6 +355,7 @@ func _mark(id: String, text: String, pic: String, to: Vector2, on: bool, delta: 
 	var sz := p.get_combined_minimum_size()
 	p.size = sz
 	p.position = (from + dir * size * Vector2(0.27, 0.36) - sz * 0.5).round()
+	p.position.y = minf(p.position.y, main.toast_box.position.y - sz.y - 8.0)       # (never on top of a message)
 	(p.find_child("Arrow", true, false) as Control).rotation = dir.angle()
 
 # =============================================================== steering
@@ -1039,6 +1040,37 @@ func sea_test(dir: String) -> void:
 	await main._shot(dir + "/sea_end.png")
 	if not stage._say_text in END_LINES: fails += 1
 	print("SEA %s (%d failures)" % ["PASS" if fails == 0 else "FAILED", fails])
+
+## godot --path . --resolution 1280x720 --write-movie OUT.avi --fixed-fps 30 -- --capture=DIR --sea-clip [--sea-biome=Ocean]: a trip
+## for the camera: out of the bay, over two ducks, past the big island and home with them.
+func sea_clip() -> void:
+	VF.tutorial = 99
+	VF.level = 3000
+	VF.boats_owned = 3
+	VF.stats.fish = 5000
+	VF.goals_done = VFData.STARTER_GOALS.size()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--sea-biome="): VF.biome = a.get_slice("=", 1)
+	VF.changed.emit()
+	await _wait(1.6)
+	stage._floaters.clear()
+	var isle: Dictionary = stage.isles[0]
+	var side := 1.0 if (isle.mid as Vector2).x < stage.WORLD.get_center().x else -1.0
+	var out := [Vector2(800, 980), Vector2(780, 1330), isle.mid + Vector2(side * 430, -250), isle.mid + Vector2(side * 440, 120), isle.mid + Vector2(side * 60, 420),
+		isle.mid + Vector2(side * 640, 330), Vector2(900, 1300), Vector2(940, 760)]
+	for p in [out[1], out[2], isle.mid + Vector2(side * 420, 0), isle.mid + Vector2(side * 250, 400)]:
+		stage._floaters.append({"kind": "duck", "tex": stage._tex("life/duck.png"), "pos": p, "vel": Vector2.ZERO, "t": 1.0, "ph": randf() * TAU, "dir": 1.0})
+	for p in out:
+		var t := 0.0
+		while stage.boat_pos.distance_to(p) > 150.0 and t < 6.0:
+			var d: Vector2 = (p - stage.boat_pos).normalized()
+			_key(KEY_D, d.x > 0.38); _key(KEY_A, d.x < -0.38); _key(KEY_S, d.y > 0.38); _key(KEY_W, d.y < -0.38)
+			await get_tree().process_frame
+			t += get_process_delta_time()
+	_key(KEY_D, false); _key(KEY_A, false); _key(KEY_S, false); _key(KEY_W, true)
+	await _wait(1.2)
+	_key(KEY_W, false)
+	await _wait(2.5)
 
 ## godot --path . --resolution 1280x720 --write-movie OUT.avi --fixed-fps 30 -- --capture=DIR --turn-test : the boat
 ## steered with real keys: about-turns, up, down and round. Prints where it is pointing as it goes.
