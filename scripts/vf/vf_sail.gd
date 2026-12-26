@@ -83,6 +83,7 @@ func _ready() -> void:
 	layer.size = SCENE
 	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.draw.connect(_draw_layer)
+	stage.sea_wide(layer)
 	stage.root.add_child(layer)
 	stage.root.move_child(layer, stage.boat.get_index())
 	stage.scene_changed.connect(_on_scene)
@@ -1010,7 +1011,7 @@ func sea_test(dir: String) -> void:
 	stage._ducklings.clear()
 	var ducks: int = VF.ducks
 	for dx in [330.0, 560.0]:
-		stage._floaters.append({"kind": "duck", "tex": stage._tex("life/duck.png"), "pos": stage.boat_pos + Vector2(dx, 0), "vel": Vector2.ZERO, "t": 1.0, "ph": 0.0, "dir": 1.0})
+		stage._floaters.append({"kind": "duck", "tex": stage._tex("life/duck.png"), "pos": stage.boat_pos + Vector2(dx, 0), "vel": Vector2.ZERO, "t": 1.0, "ph": 0.0, "dir": 1.0, "life": 60.0})
 	_key(KEY_D, true)
 	await _wait(2.0)
 	var fast := vel.length()
@@ -1036,6 +1037,10 @@ func sea_test(dir: String) -> void:
 	_key(KEY_S, true)
 	await _wait(2.2)
 	_key(KEY_S, false)
+	for f in stage._fish.slice(0, 5):                       # (the locals are about here as well: they have to be on the picture)
+		f.pos = stage.boat_pos + Vector2(randf_range(-420, 420), randf_range(60, 200))
+		f.target = f.pos
+	await _wait(0.4)
 	print("SEA end of the map: boat %s, he says '%s'" % [stage.boat_pos.round(), stage._say_text])
 	await main._shot(dir + "/sea_end.png")
 	if not stage._say_text in END_LINES: fails += 1

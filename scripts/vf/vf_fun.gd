@@ -21,6 +21,8 @@ const DUCK_MILESTONES := {10: "Ten ducks. The fish are concerned.", 25: "Twenty-
 const CAUGHT_LINES := ["One of them looked at you funny.", "They seemed disappointed.", "A crab saw the whole thing.", "They'll tell their friends.",
 	"Nobody clapped. But they could have.", "Smells like success. And fish.", "One of them owes you money."]
 const EMPTY_LINES := ["The fish are on a break.", "Not even a boot.", "The bobber is judging you."]
+const PARCEL_NOTES := ["You were gone, so we fished for you. Badly. Here's what's left. Signed, the crabs.", "We missed you. The fish didn't.", "Your boat was very quiet without you. The gulls had a party. This is from the party.",
+	"Welcome back! Nothing happened. We kept it that way.", "Lost and found: this. We think it's yours. It smells like you.", "To the captain. The sea is still wet. All good here."]
 const TEASE_MAX := 2             # their shape passes this often before each meeting: a tease, not a nag
 
 var m                            # vf_main
@@ -34,6 +36,7 @@ var _resident_left := 0.0        # the one out there now: how long it stays
 var _tease_wait := 0.0
 var _teases := 0
 var _note_box: PanelContainer
+var _parcel := 0.0               # what's in the one that's floating there (in casts)
 
 func _init(main) -> void:
 	m = main
@@ -44,6 +47,10 @@ func tick(delta: float) -> void:
 	_honk_cd -= delta
 	_resident_left -= delta
 	if VF.tutorial < 99 or m.launcher_open() or m.overlay.visible or m.minigame != null or m._phone_open() or m.sail.state != "idle": return
+	if VF.parcel > 0.0 and not is_instance_valid(m.idle.back_card) and m.stage.spawn_find("parcel"):     # (you were away: something's waiting)
+		_parcel = VF.parcel
+		VF.parcel = 0.0
+		if not m.stage.talking(): m.stage.say("Is that... a parcel?", 3.0)
 	_find_wait -= delta
 	if _find_wait <= 0.0:
 		_find_wait = randf_range(35.0, 80.0) * (0.45 if m.stage.boat_pos.y > m.stage.SCENE.y else 1.0)     # (more drifts about out at sea: DERIVED)
@@ -145,6 +152,11 @@ func _on_poked(kind: String, at: Vector2) -> void:
 			AudioManager.play_fun("pop", -6.0)
 			_pay(3.0, at)
 			note(NOTES.pick_random())
+		"parcel":
+			AudioManager.play_fun("find_new", -6.0)
+			m.stage.burst("confetti", at)
+			_pay(maxf(_parcel, VFData.PARCEL_CASTS[0]), at)
+			note(PARCEL_NOTES.pick_random(), "A parcel, with a note:")
 		"duck":
 			AudioManager.play_fun("quack", -6.0)
 			VF.ducks += 1
@@ -190,7 +202,7 @@ func _rival_caught(r: Dictionary) -> void:
 		note(row.note)
 
 ## the note out of a bottle, on a scrap of paper for a few seconds
-func note(text: String) -> void:
+func note(text: String, from := "A message in a bottle:") -> void:
 	if is_instance_valid(_note_box): _note_box.queue_free()
 	var p := PanelContainer.new()
 	var sb: StyleBoxFlat = m.sbox(Color("#fbf3dc"), 10, 1, Color("#d9c9a0"), 0, 10)
@@ -203,7 +215,7 @@ func note(text: String) -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	p.add_child(v)
-	v.add_child(m.lbl("A message in a bottle:", 13, Color("#8a7a55")))
+	v.add_child(m.lbl(from, 13, Color("#8a7a55")))
 	var l: Label = m.lbl(text, 18, Color("#3f3522"))
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size.x = 380
@@ -258,6 +270,102 @@ func capture_test(dir: String) -> void:
 	await m._shot(dir + "/fun_honk.png")
 	print("FUN honk done, say='%s'" % s._say_text)
 	await s.tap_areas_test()
+
+## godot --path . --resolution 1280x720 -- --capture=DIR --alive-test [--touch --ui-dp=390] : a fish you can see before you cast (met and
+## unmet) and that you then catch, the catch hopping into the Sell button, the parcel after a time away, company at full speed.
+## Prints ALIVE lines. Never saves.
+func alive_test(dir: String) -> void:
+	VF._apply(VF._defaults.duplicate(true))
+	m._veteran("Ocean")
+	VF.tutorial = 99
+	VF.sail_hint = true
+	VF.inventory = {}
+	VF.stats["spots"] = 1
+	VF.stats["giants"] = 1
+	VF.changed.emit()
+	await m._wait(1.0)
+	var got := []
+	VF.trip_done.connect(func(r): got.append(r))
+	var check := func(ok: bool, what: String): m._dock_check_named("ALIVE", ok, what)
+	for b in VFData.BIOME_ORDER:                  # is there room for a hot spot, wherever and in whatever you are?
+		for boats in [1, VFData.BOAT_ORDER.size()]:
+			VF.biome = b
+			VF.boats_owned = boats
+			VF.changed.emit()
+			await m._wait(0.35)
+			var room := 0
+			for _i in 12:
+				m.world.spots.clear()
+				m.world.spawn_spot("school")
+				room += m.world.spots.size()
+			check.call(room >= 11, "%s, %s: room for a hot spot %d times of 12" % [b, VF.current_boat(), room])
+	m.world.spots.clear()
+	VF.biome = "Ocean"
+	VF.boats_owned = 3
+	VF.changed.emit()
+	await m._wait(1.0)
+	for f in ["Turtle", "Squid"]:
+		if f == "Squid": VF.discovered.erase(f)
+		m.world.spots.clear()
+		m.world.spawn_spot("shadow")
+		m.world.spots[0].fish = f
+		m.world.spots[0].sp = m.stage._species_entry(f)
+		await m._wait(1.0)
+		print("ALIVE the %s circles at %s on the screen (%s)" % [f, m.stage.to_screen(m.world.spots[0].pos).round(), m.size])
+		await m._shot(dir + "/alive_1_%s.png" % VFData.slug(f))
+		VF._last_cast_ms = -100000
+		m._tap(m.get_viewport().get_screen_transform() * m.stage.to_screen(m.world.spots[0].pos))
+		await m._wait(0.75)
+		await m._shot(dir + "/alive_2_%s_hit.png" % VFData.slug(f))
+		for _i in 100:
+			if m._hold_waits > 0 or m.v1.hold_rolling(): break
+			await m._wait(0.05)
+		while m._hold_waits > 0: await m.get_tree().process_frame
+		for k in 3:
+			await m._wait(0.16)
+			await m._shot(dir + "/alive_3_%s_hop%d.png" % [VFData.slug(f), k])
+		await m._wait(1.6)
+		check.call(not got.is_empty() and got[-1].fish.has(f), "the %s you saw is in the catch: %s" % [f, str(got[-1].fish) if not got.is_empty() else "no catch"])
+		var have := 0
+		for k in VF.inventory: have += int(VF.inventory[k])
+		check.call(m.hold_shown == [have, VF.inventory_value()], "the Sell button says what's in the hold: %s" % m.sell_btn.text)
+		await m._wait(1.5)
+	m.world.spots.clear()
+	# away for five hours, no crews
+	VF.crews = 0
+	VF.idle_seen = Time.get_unix_time_from_system() - 5.0 * 3600.0
+	VF.offline_check()
+	await m._wait(1.6)
+	await m._shot(dir + "/alive_4_parcel.png")
+	var parcels: Array = m.stage._floaters.filter(func(q): return q.kind == "parcel")
+	check.call(parcels.size() == 1, "a parcel is waiting")
+	var m0: int = VF.money
+	if not parcels.is_empty(): m.stage.poke(m.stage.to_screen(parcels[0].pos))
+	await m._wait(1.0)
+	await m._shot(dir + "/alive_5_note.png")
+	check.call(VF.money > m0, "and there's something in it (%s)" % m.money_str(VF.money - m0))
+	if is_instance_valid(_note_box): _note_box.queue_free()
+	# full speed ahead
+	m.stage.boat_pos = Vector2(420, 1300)
+	m.stage.snap_camera()
+	m.stage._raced = false
+	m.stage._say_t = 0.0
+	m.sail._key(KEY_D, true)
+	var most := 0
+	var t := 0.0
+	var shots := 0
+	while t < 5.2:
+		await m.get_tree().process_frame
+		t += m.get_process_delta_time()
+		var up: Array = m.stage._leapers.filter(func(q): return q.has("to") and q.t > q.dur * 0.35 and q.t < q.dur * 0.7)
+		most = maxi(most, up.size())
+		if up.size() > 0 and shots < 3:
+			shots += 1
+			await m._shot(dir + "/alive_6_race%d.png" % shots)
+			t += 0.3
+	m.sail._key(KEY_D, false)
+	check.call(most > 0 and m.stage._raced, "company at full speed (%d in the air at once); he says '%s'" % [most, m.stage._say_text])
+	print("ALIVE done")
 
 ## godot --path . --resolution 1280x720 -- --capture=DIR --gerald-test : the whole chase, from the first meeting to the end of
 ## The whole Most Wanted act: all seven outlaws, every gag of theirs, caught, the notes, the crown and the tiara. Never saves.

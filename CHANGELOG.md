@@ -4,6 +4,14 @@
 
 ## Coming next
 
+- **How big was it?** One fish of every cast goes on the ruler: 87 cm, as long as a guitar. Longer ones win a bronze, silver or gold medal, and now and then something enormous comes up. A giant pays extra, gets the captain talking, and ends up on FishTok. Your first one comes early.
+- **A Fish Book with pages.** Tap a fish for its page: a big picture, your longest one on a ruler, its medal, where it lives, when it bites best and one honest sentence about it. Share the ones you're proud of.
+- **Today's Five.** Five fish a day, one go at each, and the same five for everyone in the world. You get five coloured squares to send to a friend. Miss a day and nothing happens.
+- **You see it before you catch it.** The big shadow on the water is a real fish now: a turtle, a squid, a shark. Cast into its ring and that one is in your catch. If it's black, you haven't met it yet. The fish around you come and look at the float, and get out of the way of a fast boat.
+- **The catch goes somewhere.** The fish hop off the deck into the Sell button, each with its own pop, and the price counts up.
+- **Company.** Sail at full speed and dolphins (or whoever lives there) jump along beside you. They think it's a race.
+- **A parcel when you've been away.** After a few hours there's one floating near the boat, with a little money and a note from whoever looked after the place.
+- **The sea is full to its edges.** Out past the islands the fish, the gulls and the splashes weren't drawn, and on a phone held upright neither were the rings on the water. They are now, and on an upright phone rings turn up as often as they should.
 - **Everything is easy to find.** Three big buttons, Shop, Map and Fish Book, are always in the corner. A new player sees only those, the Menu and the cast button; the rest arrives as you level up, with a word about what it is. The Shop went from ten tabs to eight, starts with three, and shows the rod in your hand and the next few you can save for. Its cards say what a rod does in plain words.
 - **Play it upright.** On a phone the game now works held upright as well as sideways, every screen of it. It used to ask you to turn the phone.
 - **Straight to the water.** A new player starts in the boat, with no title screen first; it's there from the second visit on.

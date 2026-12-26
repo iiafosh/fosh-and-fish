@@ -111,6 +111,8 @@ var story                      # vf_story.gd: the fisherman's story, a page for 
 var derby                      # vf_derby.gd: the Fishing Derby (3-minute runs, the weekly board)
 var visitors                   # vf_visitors.gd: real players' boats sailing through your bay
 var share                      # vf_share.gd: share cards (a shiny, a Derby score) to post anywhere
+var five                       # vf_five.gd: Today's Five
+var sizes                      # vf_sizes.gd: how long it was (the ruler, giants, a fish's page in the Fish Book)
 var party                      # vf_party.gd: fish with friends, live (a party code, their boats in your bay)
 var _calm_idle := 0.0
 var _calm_a := 1.0
@@ -138,6 +140,8 @@ func _ready() -> void:
 	derby = load("res://scripts/vf/vf_derby.gd").new(self)
 	visitors = load("res://scripts/vf/vf_visitors.gd").new(self)
 	share = load("res://scripts/vf/vf_share.gd").new(self)
+	sizes = load("res://scripts/vf/vf_sizes.gd").new(self)
+	five = load("res://scripts/vf/vf_five.gd").new(self)
 	party = load("res://scripts/vf/vf_party.gd").new(self)
 	collect.build_hud()
 	notify = load("res://scripts/vf/vf_notify.gd").new()
@@ -236,6 +240,7 @@ func _process(delta: float) -> void:
 	if world: world.tick(delta)
 	if idle: idle.tick(delta)
 	if derby: derby.tick(delta)
+	if five: five.tick(delta)
 	if Engine.get_process_frames() % 30 == 0:
 		_refresh_boosts()
 		pill_badge(phone_btn, VF.tok_badge() + tok_react_unseen)     # FishTok: rewards / challenge / new today / posts about you
@@ -1209,9 +1214,13 @@ func _apply_biome() -> void:
 	card_accent.color = accent()
 
 # ================================================================ actions
+## the Derby or Today's Five is on, also between its rounds
+func in_run() -> bool:
+	return (derby != null and derby.running) or (five != null and five.running)
+
 ## auto: an auto-fish cast (vf_idle_ui): always a Relax cast, no mini-game
 func _do_cast(auto := false) -> void:
-	if derby and derby.running: return             # (a Derby run brings its own fish, round after round)
+	if in_run(): return                            # (a Derby run brings its own fish, round after round)
 	if sail.busy() or minigame != null or _reel_card != null or Time.get_ticks_msec() < _reel_wait_until: return  # not while steering, between biomes or reeling
 	var why: String = VF.can_cast()
 	if why == "cooldown":
@@ -1262,6 +1271,7 @@ func _start_minigame(cast_start: int, rival := false) -> void:
 	add_child(mg)
 
 func _do_sell() -> void:
+	v1.stop_hold()                             # (the last catch may still be counting up)
 	var earned: int = VF.sell_all()
 	if earned > 0 and VF.tutorial == 1:
 		_coach_next(2)
@@ -1271,6 +1281,7 @@ func _do_sell() -> void:
 		v1.coins_to_wallet(sell_btn.get_global_rect().get_center(), earned)
 
 func _on_trip(res: Dictionary) -> void:
+	_hold_waits += 1                             # (the Sell button counts these once they've landed)
 	if is_instance_valid(minigame):              # (the mini-game has its own ending: the fish comes in after it)
 		await minigame.tree_exited
 	var landing: float = stage.show_catch(res)
@@ -1283,7 +1294,10 @@ func _on_trip(res: Dictionary) -> void:
 
 ## the fish is on deck: the catch card and the news
 func _reveal_trip(res: Dictionary) -> void:
+	_hold_waits = maxi(0, _hold_waits - 1)
+	v1.fish_to_hold(res)
 	_show_catch(res)
+	sizes.news(res)
 	if int(res.get("count", 0)) > 1:
 		_float_text("+%s" % VF.commas(res.count), stage.deck_screen() + Vector2(0, -44), Color.WHITE)
 	for f in res.get("new_species", []):
@@ -1446,7 +1460,8 @@ func _show_catch(res: Dictionary) -> void:
 	card_title.text = "You caught %d fish!" % res.count if res.count > 0 else "Nothing bit this time..."
 	_clear(card_body)
 	var quip: String = fun.catch_line(res)
-	if quip != "": card_body.add_child(lbl(quip, 13, C_MUTED))
+	if not (res.get("size", {}) as Dictionary).is_empty(): card_body.add_child(sizes.row(res.size))
+	elif quip != "": card_body.add_child(lbl(quip, 13, C_MUTED))
 	var names: Array = res.fish.keys()
 	names.sort_custom(func(a, b): return VFData.FISH[a].price > VFData.FISH[b].price)
 	if compact(): names = names.slice(0, 3)                  # (phones: the best three)
@@ -1535,8 +1550,15 @@ func _refresh_hold() -> void:
 	var inv: int = VF.inventory_value()
 	var nfish := 0
 	for f in VF.inventory: nfish += int(VF.inventory[f])
-	sell_btn.text = "Sell %s fish  ·  %s" % [VF.commas(nfish), money_str(inv)]
-	sell_btn.visible = inv > 0
+	if _hold_waits == 0 and not v1.hold_rolling(): show_hold(nfish, inv)
+
+var _hold_waits := 0                         # catches still in the air: the Sell button doesn't know them yet
+var hold_shown := [0, 0]                     # what it says: [fish, money]
+
+func show_hold(n: int, worth: int) -> void:
+	hold_shown = [n, worth]
+	sell_btn.text = "Sell %s fish  ·  %s" % [VF.commas(n), money_str(worth)]
+	sell_btn.visible = worth > 0
 	sell_btn.reset_size()
 
 ## The cheapest useful purchase you can't afford yet (next rod or boat),
@@ -1624,7 +1646,7 @@ const PANEL_TABS := {
 	"events": ["Events", "Event Shop"],
 	"inventory": ["Fish", "Finds", "Shiny", "Event fish", "Aquarium"],
 	"prestige": ["Prestige", "Shop", "Guide"],
-	"quests": ["Quests", "Calendar", "Spin"],
+	"quests": ["Quests", "Calendar", "Spin", "Today's Five"],
 	"leaderboard": ["Top fishers", "Derby"],
 	"guide": VFGuide.TAB_ORDER,
 }
@@ -1652,6 +1674,7 @@ func _panel_home(kind: String, tab: String) -> Array:
 ## Levels go by fast at first (level 7 takes about 3 minutes, 10 about 7), so they leave a minute or two between new things.
 const UNLOCKS := {
 	"quests": [3, "", ""],                    # (vf_idle_ui.gd has the news for this one, and for Fleet)
+	"Today's Five": [6, "Today's Five!", "Five fish, one go a day, the same for everyone. Tap Daily, top right"],
 	"phone": [7, "Your phone buzzed!", "It's FishTok. It's always FishTok. Tap Phone, top right"],
 	"Fleet": [5, "", ""],
 	"achievements": [9, "Achievements!", "Goals, jokes and a few Pearls: they're in the Menu"],
@@ -1685,7 +1708,7 @@ func _on_unlock_level(lvl: int) -> void:
 		_banner(u[1], u[2], pic, MENU_COLORS.get(k, C_TEAL))
 
 func _tabs_of(kind: String) -> Array:
-	return PANEL_TABS[kind].filter(func(t): return kind != "shop" or t == _panel_tab or unlocked(t))
+	return PANEL_TABS[kind].filter(func(t): return t == _panel_tab or unlocked(t))
 
 func _open_panel(kind: String, tab: String = "") -> void:
 	var home: Array = _panel_home(kind, tab)
@@ -1765,7 +1788,7 @@ func _render_panel() -> void:
 		"charms": _panel_charms()
 		"pets": _panel_pets()
 		"boosts": _panel_boosts()
-		"quests": idle.panel_daily(_panel_tab) if _panel_tab in ["Calendar", "Spin"] else _panel_quests()
+		"quests": idle.panel_daily(_panel_tab) if _panel_tab in ["Calendar", "Spin"] else five.panel() if _panel_tab == five.TAB else _panel_quests()
 		"leaderboard": _panel_leaderboard()
 		"prestige": _panel_prestige()
 		"stats": _panel_stats()
@@ -1862,39 +1885,7 @@ func _panel_inventory() -> void:
 	if _panel_tab == "Finds":
 		collect.tab_finds()
 		return
-	var total: int = VF.inventory_value()
-	var head := HBoxContainer.new()
-	var l := lbl("Hold value: %s   (sell multiplier ×%.2f)" % [money_str(total), VF.sell_mult()], 16)
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(l)
-	head.add_child(_act("Sell all", Color("#e07a3a"), func(): _do_sell(); return "", total > 0))
-	panel_body.add_child(head)
-	var g := _grid(3)
-	for f in VFData.FISH_ORDER:
-		var n := int(VF.inventory.get(f, 0))
-		if n <= 0: continue
-		_add_to(g, _card(icon_for("fish", f), "%s × %s" % [f, VF.commas(n)],
-			"%s each • %s total" % [money_str(VF.fish_price(f) * VF.sell_mult()), money_str(n * VF.fish_price(f) * VF.sell_mult())],
-			_trend_tag() if VF.is_trending(f) else null, false, 56))
-	if g.get_child_count() == 0:
-		panel_body.add_child(lbl("Your hold is empty. Go fish!", 16, C_MUTED))
-	panel_body.add_child(lbl("Fish collection  %d / %d" % [VF.discovered.size(), VFData.FISH_ORDER.size()], 18))
-	collect.book_stamps()
-	var dex := _grid(10)
-	for f in VFData.FISH_ORDER:
-		var known: bool = VF.discovered.has(f)
-		var ic := icon(icon_for("fish", f), 52)
-		ic.modulate = Color.WHITE if known else Color(0.1, 0.12, 0.18, 0.55)
-		ic.tooltip_text = ("%s — caught %s" % [f, VF.commas(int(VF.discovered[f]))]) if known else "??? (not discovered yet)"
-		ic.mouse_filter = Control.MOUSE_FILTER_STOP
-		if VF.is_trending(f):                 # FishTok trending fish: small flame badge
-			var fl := icon(ph("fire"), 18)
-			fl.modulate = Color("#ff6a2b")
-			fl.position = Vector2(34, -2)
-			ic.add_child(fl)
-			ic.tooltip_text += "\nTrending on FishTok today: sells for +50%"
-		if known and VFData.likes_text(f) != "": ic.tooltip_text += "\nBites best " + VFData.likes_text(f)
-		dex.add_child(ic)
+	sizes.book()
 	# the merchant's order of the day (VF.order_today): filled by catching the fish while it's biting best
 	var o: Dictionary = VF.order_today()
 	if not o.is_empty():
@@ -1903,28 +1894,21 @@ func _panel_inventory() -> void:
 			VF.commas(int(o.prog)), VF.commas(int(o.goal)), money_str(VF.find_value(VFData.ORDER_PAY)), VFData.ORDER_STARS]
 		var og := _grid(1)
 		_add_to(og, _card(icon_for("fish", String(o.fish)), VF.order_text(o), how, null, bool(o.paid), 56))
-	# when each fish bites best: the weather and the hour (vf_world.gd). A fish you haven't caught keeps its secret
-	panel_body.add_child(lbl("When they bite best", 18))
-	var sky: String = world.forecast_text() if world else ""
-	if sky != "": panel_body.add_child(lbl(sky, 13, C_MUTED))
-	var here: Array = VF.biting_now()
-	var habits := _grid(3)
+	# the hold: what the Sell button sells
+	var total: int = VF.inventory_value()
+	var head := HBoxContainer.new()
+	var l := lbl("In your hold: %s" % money_str(total) if total > 0 else "Your hold is empty. Go fish!", 18)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(l)
+	if total > 0: head.add_child(_act("Sell all", Color("#e07a3a"), func(): _do_sell(); return ""))
+	panel_body.add_child(head)
+	var g := _grid(3)
 	for f in VFData.FISH_ORDER:
-		var likes: String = VFData.likes_text(f)
-		if likes == "": continue
-		var known: bool = VF.discovered.has(f)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 6)
-		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var fi := icon(icon_for("fish", f), 30)
-		fi.modulate = Color.WHITE if known else Color(0.1, 0.12, 0.18, 0.55)
-		row.add_child(fi)
-		var biting: bool = known and f in here
-		var t := lbl(("%s: %s%s" % [f, likes, "  (now!)" if biting else ""]) if known else "???", 13, C_GOOD if biting else C_MUTED)
-		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		row.add_child(t)
-		habits.add_child(row)
+		var n := int(VF.inventory.get(f, 0))
+		if n <= 0: continue
+		_add_to(g, _card(icon_for("fish", f), "%s × %s" % [f, VF.commas(n)],
+			"%s each • %s total" % [money_str(VF.fish_price(f) * VF.sell_mult()), money_str(n * VF.fish_price(f) * VF.sell_mult())],
+			_trend_tag() if VF.is_trending(f) else null, false, 56))
 
 func _panel_shop() -> void:
 	match _panel_tab:
@@ -2427,6 +2411,18 @@ func _check_capture() -> void:
 		VF.changed.emit()
 		_coach_show()
 		await fun.capture_test(dir)
+		get_tree().quit()
+		return
+	if "--alive-test" in OS.get_cmdline_user_args():
+		await fun.alive_test(dir)
+		get_tree().quit()
+		return
+	if "--five-test" in OS.get_cmdline_user_args():
+		await five.capture_test(dir)
+		get_tree().quit()
+		return
+	if "--sizes-test" in OS.get_cmdline_user_args():
+		await sizes.capture_test(dir)
 		get_tree().quit()
 		return
 	if "--world-test" in OS.get_cmdline_user_args():
@@ -3491,7 +3487,7 @@ func _process_coach(delta: float) -> void:
 		_coach_show()
 	if not first and not COACH_TEXT.has(VF.tutorial): return
 	# (with the line in the air, a round on, a question open or a banner where the bubble goes, the tutorial's steps wait)
-	var busy: bool = minigame != null or _reel_card != null or Time.get_ticks_msec() < _reel_wait_until or (_banner_busy and VF.tutorial in [2, 4]) \
+	var busy: bool = minigame != null or _hold_waits > 0 or _reel_card != null or Time.get_ticks_msec() < _reel_wait_until or (_banner_busy and VF.tutorial in [2, 4]) \
 		or (VF.tutorial == 4 and upright() and card.visible and card.modulate.a > 0.1)      # (upright, the catch card is where this bubble goes)
 	_coach.visible = first or ((not overlay.visible or VF.tutorial == 3) and not launcher_open() and not busy and not _phone_open())    # (not over the full-screen phone)
 	if not _coach.visible: return
@@ -4135,7 +4131,9 @@ func _tok_on_trip(res: Dictionary) -> void:
 			if total >= mark and total - int(fish[f]) < mark:
 				tok_react("union", {"fish": f, "n": mark, "biome": VF.biome})
 				return
-	if not (res.get("new_species", []) as Array).is_empty():
+	if String(res.get("size", {}).get("kind", "")) == "giant":
+		tok_react("giant", {"fish": String(res.size.fish), "n": int(res.size.cm), "biome": VF.biome})
+	elif not (res.get("new_species", []) as Array).is_empty():
 		tok_react("new", {"fish": String(res.new_species[-1]), "biome": VF.biome})
 	elif tier in ["rare", "epic", "legendary", "artifact", "super"]:
 		ctx["tier"] = tier

@@ -632,6 +632,67 @@ func coins_to_wallet(from: Vector2, earned: int) -> void:
 	bump.tween_property(pill, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
+## The catch goes where it's kept: a few of the fish hop from the deck into the Sell button, each with a pop a little higher than
+## the last, and the button counts up. Auto-fish does it quietly.
+func fish_to_hold(res: Dictionary) -> void:
+	var names: Array = res.get("fish", {}).keys()
+	if names.is_empty() or VF.inventory_value() <= 0:      # (nothing caught, or sold while it was still in the air)
+		m._refresh_hold()
+		return
+	names.sort_custom(func(a, b): return VFData.FISH[a].price > VFData.FISH[b].price)
+	var quiet: bool = res.get("auto", false)
+	var n := clampi(1 + int(log(maxf(1.0, float(res.count))) / log(2.0)), 1, 2 if quiet else 6)
+	var from: Vector2 = m.stage.deck_screen()
+	var b: Button = m.sell_btn
+	if not b.visible:                                      # the hold was empty: the button comes in with the first fish
+		m.show_hold(1, 1)
+		b.modulate.a = 0.0
+		var show := b.create_tween()
+		show.tween_interval(0.52)
+		show.tween_property(b, "modulate:a", 1.0, 0.08)
+	var to: Vector2 = b.get_global_rect().get_center()
+	for i in n:
+		var c: TextureRect = m.icon(m.icon_for("fish", names[i % names.size()]), 38)
+		c.pivot_offset = Vector2(19, 19)
+		c.position = from - Vector2(19, 19)
+		c.scale = Vector2(0.4, 0.4)
+		m.fx_layer.add_child(c)
+		var up := from + Vector2(randf_range(-46.0, 46.0), randf_range(-86.0, -40.0)) - Vector2(19, 19)
+		var tw := c.create_tween()
+		tw.tween_interval(0.055 * i)
+		tw.tween_property(c, "position", up, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(c, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(c, "position", to - Vector2(19, 19), 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.parallel().tween_property(c, "scale", Vector2(0.5, 0.5), 0.34)
+		tw.tween_callback(func():
+			c.queue_free()
+			b.pivot_offset = b.size * 0.5
+			b.scale = Vector2(1.07, 1.07)
+			b.create_tween().tween_property(b, "scale", Vector2.ONE, 0.16)
+			if not quiet: AudioManager.play_fun("pop", -19.0, 0.85 + 0.13 * i))
+	if _hold_roll: _hold_roll.kill()
+	var was: Array = m.hold_shown.duplicate()
+	_hold_roll = m.create_tween()
+	_hold_roll.tween_interval(0.5)
+	_hold_roll.tween_method(func(k: float):
+		var have := 0
+		for f in VF.inventory: have += int(VF.inventory[f])
+		m.show_hold(int(lerpf(was[0], have, k)), maxi(1, int(lerpf(was[1], VF.inventory_value(), k)))), 0.0, 1.0, 0.12 + 0.055 * n)
+	_hold_roll.tween_callback(func():
+		_hold_roll = null
+		m._refresh_hold())
+
+var _hold_roll: Tween
+
+func hold_rolling() -> bool:
+	return _hold_roll != null and _hold_roll.is_valid()
+
+func stop_hold() -> void:
+	if _hold_roll: _hold_roll.kill()
+	_hold_roll = null
+	m._hold_waits = 0
+
+
 func money_rolling() -> bool:
 	return _roll != null and _roll.is_valid() and _roll.is_running()
 

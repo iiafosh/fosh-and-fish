@@ -26,6 +26,13 @@ func shiny(species: String, serial: int) -> void:
 		"I caught Shiny %s No. %04d in fosh&fish! Only %s exist. Play free: %s" % [species, serial, supply, LINK],
 		"shiny_%s_%04d" % [VFData.slug(species), serial])
 
+## a fish's page in the Fish Book: your longest one
+func fish(f: String, cm: int) -> void:
+	var how := VFData.cm_text(cm)
+	await _go(m.icon_for("fish", f), "A GIANT!" if VFData.size_medal(f, cm) == 3 else "MY LONGEST", "%s, %s" % [f, how], "As long as %s. Got a longer one?" % VFData.size_like(cm),
+		"I caught a %s as long as %s (%s) in fosh&fish! Got a longer one? Play free: %s" % [f, VFData.size_like(cm), how, LINK],
+		"%s_%dcm" % [VFData.slug(f), cm])
+
 ## the Derby panel's Share button
 func derby(score: int, rank: int) -> void:
 	var where := ("#%d this week" % rank) if rank > 0 else "this week"
@@ -36,10 +43,10 @@ func derby(score: int, rank: int) -> void:
 		"I scored %s points in the fosh&fish Fishing Derby %s. Can you beat it? Play free: %s" % [VF.commas(score), where, LINK],
 		"derby_%d" % score)
 
-func _go(hero: Texture2D, kicker: String, title: String, sub: String, text: String, file: String) -> void:
+func _go(hero: Texture2D, kicker: String, title: String, sub: String, text: String, file: String, strip: Control = null) -> void:
 	if _busy: return
 	_busy = true
-	var img := await _card(hero, kicker, title, sub)
+	var img := await _card(hero, kicker, title, sub, strip)
 	_busy = false
 	if img == null:
 		m._toast("Couldn't make the picture. Try again?", "quest")
@@ -47,7 +54,7 @@ func _go(hero: Texture2D, kicker: String, title: String, sub: String, text: Stri
 	_share(img, text, file + ".png")
 
 ## the card: the biome you're in, the hero picture in a glow, the words, the logo and the link
-func _card(hero: Texture2D, kicker: String, title: String, sub: String) -> Image:
+func _card(hero: Texture2D, kicker: String, title: String, sub: String, strip: Control = null) -> Image:
 	var vp := SubViewport.new()
 	vp.size = Vector2i(W, H)
 	vp.transparent_bg = false
@@ -100,6 +107,7 @@ func _card(hero: Texture2D, kicker: String, title: String, sub: String) -> Image
 	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	t.custom_minimum_size.x = 620
 	col.add_child(t)
+	if strip: col.add_child(strip)             # (Today's Five: the five fish on their coloured squares)
 	var s: Label = m.lbl(sub, 26, Color(1, 1, 1, 0.92), 6)
 	s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	s.custom_minimum_size.x = 620

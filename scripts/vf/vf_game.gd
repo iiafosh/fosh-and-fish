@@ -25,7 +25,8 @@ const SAVE_KEYS := ["name", "prestige", "level", "xp", "money", "biome", "rod", 
 	"quest_claimed", "week_key", "week_trips", "week_hooks", "daily_last", "daily_streak"]
 ## 2 (the update after 1.0.0): six new achievements, whose "claimed" marks a 1.0.0 install would drop and re-upload (so
 ## their rewards could be claimed twice). With 2, a 1.0.0 install refuses a newer cloud save and asks for the update.
-const SAVE_VERSION := 2
+## 3 (the update after 1.1.0): fish sizes. A 1.1.0 install would drop your records and upload the save without them.
+const SAVE_VERSION := 3
 const MAX_LEVEL := 25000
 
 var rng := RandomNumberGenerator.new()
@@ -393,7 +394,7 @@ func cast(fish_bonus: float = 0.0) -> Dictionary:
 	var res := {"ok": true, "fish": {}, "count": 0, "xp": 0, "chest": {}, "pet": "", "bait_used": "",
 		"levels": 0, "duplicated": false, "new_species": [], "lucky": 0, "reel": reel_result,
 		"stars": 0, "event_fish": "", "event_money": 0, "boss_hp": -1, "boss_caught": false, "shiny_ticket": "",
-		"spot": "", "bull": false, "streak": 0, "order": [], "order_pay": 0}
+		"spot": "", "bull": false, "streak": 0, "order": [], "order_pay": 0, "size": {}, "auto": auto_cast}
 	var spot: Dictionary = cast_bonus              # a hot spot or a wish (vf_world.gd): this cast's, and only this cast's
 	cast_bonus = {}
 	res.spot = String(spot.get("kind", ""))
@@ -402,14 +403,15 @@ func cast(fish_bonus: float = 0.0) -> Dictionary:
 	var used_bait := has_bait()
 	var n := _fish_count(false, fish_bonus + float(spot.get("fish", 0.0)))
 	var caught := _distribute(n, float(spot.get("quality", 1.0)))
-	# Reel it in!: the fish you just beat is in the catch (it takes the place of one of the commonest)
-	if _reel_biter != "" and n > 0 and not caught.has(_reel_biter) and _reel_biter in VFData.BIOMES[biome].fish:
+	# the fish you just beat (Reel it in!), or the one whose shadow you hit, is in the catch: it takes the place of one of the commonest
+	var sure := _reel_biter if _reel_biter != "" else String(spot.get("guest", "")) if reel_result != "lose" else ""
+	if sure != "" and n > 0 and not caught.has(sure) and sure in VFData.BIOMES[biome].fish:
 		for f in VFData.BIOMES[biome].fish:
 			if int(caught.get(f, 0)) > 0:
 				caught[f] = int(caught[f]) - 1
 				if int(caught[f]) <= 0: caught.erase(f)
 				break
-		caught[_reel_biter] = 1
+		caught[sure] = 1
 	var xp_gain := 0.0
 	for f in caught:
 		inventory[f] = int(inventory.get(f, 0)) + caught[f]
@@ -418,6 +420,7 @@ func cast(fish_bonus: float = 0.0) -> Dictionary:
 			res.new_species.append(f)
 		discovered[f] = int(discovered.get(f, 0)) + caught[f]
 	xp_gain *= xp_mult() * world_mult("xp")
+	res.size = _measure(caught, sure, res.bull)
 	res.fish = caught
 	res.count = n
 	res.xp = int(round(xp_gain))
@@ -430,6 +433,8 @@ func cast(fish_bonus: float = 0.0) -> Dictionary:
 		_quest_add("chests", 1)
 	elif level < 10 and stats.trips >= 3 and rng.randf() < 1.0 / 30.0:
 		res.chest = _open_chest("common")      # early taste of treasure before chests unlock
+	elif stats.trips == FIRST_CHEST and int(stats.chests) == 0 and not auto_cast:
+		res.chest = _open_chest("common")      # (nobody should wait an hour to see their first one)
 	# lucky moments in the early game: a bonus purse every so often
 	if level < 25 and stats.trips >= 2 and rng.randf() < 1.0 / 18.0:
 		res.lucky = int(maxf(25.0, levelup_money(level) * 1.5))
@@ -469,6 +474,53 @@ func cast(fish_bonus: float = 0.0) -> Dictionary:
 	if res.shiny_ticket != "":
 		shiny_ticket.emit(res.shiny_ticket)
 	return res
+
+# ---- sizes (data: VFData.FISH_CM): your longest one of each fish. They survive a rebirth.
+const FIRST_CHEST := 7                    # your 8th cast
+var sizes := {}                           # fish -> cm
+
+## One fish of your own cast gets the ruler: the one you fought for, or any kind that's in the catch. Not on auto-fish, where
+## nobody's looking. {fish, cm, old (your longest before), kind: "giant" | "tiny" | "", record, pay} or {}
+func _measure(caught: Dictionary, sure: String, bull: bool) -> Dictionary:
+	if caught.is_empty() or auto_cast: return {}
+	var f: String = sure if caught.has(sure) else String(caught.keys()[rng.randi() % caught.size()])
+	var lo := float(VFData.FISH_CM[f][0])
+	var hi := float(VFData.FISH_CM[f][1])
+	var giant := VFData.GIANT_CHANCE * (2.0 if bites_best(f) else 1.0) * (2.0 if bull else 1.0)
+	var kind := ""
+	var cm := lerpf(lo, hi, (rng.randf() + rng.randf()) * 0.5)
+	if rng.randf() < giant or (stats.trips >= VFData.GIANT_FIRST - 1 and int(stats.get("giants", 0)) == 0):
+		kind = "giant"
+		cm = hi * rng.randf_range(1.08, VFData.GIANT_MAX)
+		stat_add("giants")
+	elif rng.randf() < VFData.TINY_CHANCE:
+		kind = "tiny"
+		cm = lo * rng.randf_range(0.35, 0.7)
+	var out := {"fish": f, "cm": maxi(1, int(round(cm))), "old": int(sizes.get(f, 0)), "kind": kind, "record": false, "pay": 0}
+	if out.cm > out.old:
+		sizes[f] = out.cm
+		out.record = out.old > 0
+	if kind == "giant": out.pay = pay_find(VFData.GIANT_PAY)
+	return out
+
+## whose shadow is that in the water? (a hot spot, vf_world.gd) One of the fish your rod can catch here, never the commonest
+func shadow_fish() -> String:
+	var names: Array = VFData.BIOMES[biome].fish
+	var odds := species_odds("", "", -1.0, 3.0)
+	var roll := rng.randf() * (1.0 - float(odds[0]))
+	for k in range(1, names.size()):
+		roll -= float(odds[k])
+		if roll <= 0.0 and float(odds[k]) > 0.0: return names[k]
+	return names[1] if float(odds[1]) > 0.0 else names[0]
+
+func medal(f: String) -> int:
+	return VFData.size_medal(f, int(sizes.get(f, 0)))
+
+func _sizes_apply(d) -> void:
+	sizes = {}
+	if typeof(d) != TYPE_DICTIONARY: return
+	for f in d:
+		if VFData.FISH_CM.has(f): sizes[f] = clampi(int(d[f]), 1, int(ceil(VFData.FISH_CM[f][1] * VFData.GIANT_MAX)))
 
 # ---- the world: the weather, the hour, and what the fish make of it (data: VFData.WEATHER, FISH_LIKES)
 ## what's on now, in the words FISH_LIKES uses
@@ -1141,6 +1193,7 @@ func to_dict() -> Dictionary:
 		"discovered": discovered, "goals_done": goals_done, "tutorial": tutorial,
 		"tok": _tok_dict(),
 		"derby": derby.duplicate(true),
+		"five": five.duplicate(true),
 		"sail_hint": sail_hint,
 		"catch_mode": catch_mode,
 		"reel_rounds": reel_rounds,
@@ -1154,6 +1207,7 @@ func to_dict() -> Dictionary:
 		"finds": finds,
 		"ach_claimed": ach_claimed,
 		"order": order,
+		"sizes": sizes,
 	}
 
 var autosave := true
@@ -1243,6 +1297,7 @@ func _apply(d: Dictionary) -> void:
 		if not stats.has(k): stats[k] = 0
 	_tok_apply(d.get("tok", {}))           # FishTok (absent in old saves -> defaults)
 	_derby_apply(d.get("derby", {}))
+	_five_apply(d.get("five", {}))
 	_v1_apply(d.get("v1", {}))             # 1.0: pearls, packs, events, shinies, ads (absent before 1.0)
 	_idle_apply(d.get("idle", {}))         # idle: auto-fish, the fleet, the calendar & spin (absent before)
 	_gerald_apply(d.get("gerald", {}))
@@ -1250,6 +1305,7 @@ func _apply(d: Dictionary) -> void:
 	_finds_apply(d.get("finds", {}))
 	_ach_apply(d.get("ach_claimed", {}))
 	_order_apply(d.get("order", {}))
+	_sizes_apply(d.get("sizes", {}))
 	offline_check()                        # what the crews caught since this save was written
 
 ## A save can name things this copy of the game doesn't have: made by a newer version on another device, or edited by hand.
@@ -1442,6 +1498,52 @@ func _derby_apply(t) -> void:
 		var a = t.get(key, [])
 		if typeof(a) == TYPE_ARRAY:
 			for w in a: if typeof(w) == TYPE_STRING and w.length() == 10: derby[key].append(w)
+
+# ---- Today's Five (vf_five.gd): the last day played, how its rounds went (0 got away, 1 caught, 2 perfect) and the days played in all
+var five := {"day": 0, "res": [], "days": 0}
+var five_gift := 0                       # Pearls the last round of a day just brought (the screen says so)
+
+func five_now() -> int:
+	return VFData.five_day(Time.get_unix_time_from_system())
+
+func five_ends_in() -> float:
+	return 86400.0 - fmod(Time.get_unix_time_from_system(), 86400.0)
+
+func five_res(day: int) -> Array:
+	return five.res if int(five.day) == day else []
+
+## rounds left today (a clock that was set back gets no second go, but one that was far ahead once doesn't lock the days until then)
+func five_left() -> int:
+	if int(five.day) > five_now() + 1:
+		five.day = 0
+		five.res = []
+	return 0 if int(five.day) > five_now() else 5 - five_res(five_now()).size()
+
+## a round is decided -> what it paid
+func five_result(day: int, won: bool, perfect: bool) -> int:
+	if day < int(five.day) or five_res(day).size() >= 5: return 0
+	if day != int(five.day):
+		five.day = day
+		five.res = []
+	var r := (2 if perfect else 1) if won else 0
+	five.res.append(r)
+	var pay := pay_find(VFData.FIVE_PAY[r]) if won else 0
+	if five.res.size() == 5:
+		five.days = int(five.days) + 1
+		five_gift = VFData.five_gift(five.days)
+		pearls += five_gift
+		changed.emit()
+	save_game()
+	return pay
+
+func _five_apply(t) -> void:
+	five = {"day": 0, "res": [], "days": 0}
+	if typeof(t) != TYPE_DICTIONARY: return
+	five.day = maxi(0, int(t.get("day", 0)))
+	five.days = maxi(0, int(t.get("days", 0)))
+	var a = t.get("res", [])
+	if typeof(a) == TYPE_ARRAY:
+		for r in a.slice(0, 5): five.res.append(clampi(int(r), 0, 2))
 
 # ---- FishTok
 # The in-game phone's social app (UI: vf_phone.gd, content: vf_fishtok.gd).
@@ -2304,6 +2406,8 @@ func offline_cap_secs() -> float:
 func offline_rate() -> float:
 	return VFData.OFFLINE_RATE + fleet_bonus("sealegs")
 
+var parcel := 0.0                        # you were away a while: a parcel this many casts big is on its way (vf_fun.gd)
+
 ## The game runs again after it wasn't running (closed, in the background, asleep): what the crews caught
 ## meanwhile waits in `offline` until you collect it. _apply calls it (start, a cloud save), and _idle_tick.
 func offline_check() -> void:
@@ -2311,6 +2415,8 @@ func offline_check() -> void:
 	var away := now - idle_seen
 	var first := idle_seen <= 0.0
 	idle_seen = now
+	if not first and tutorial >= 99 and away >= VFData.PARCEL_AWAY:
+		parcel = clampf(away / 3600.0, VFData.PARCEL_CASTS[0], VFData.PARCEL_CASTS[1])
 	if first or away < VFData.OFFLINE_MIN or crews <= 0: return
 	var secs := minf(away, offline_cap_secs())
 	var visitors := aquarium_income()
@@ -2571,6 +2677,7 @@ func stat_value(id: String) -> int:
 		"hats": return hats_owned.size()
 		"gerald_losses": return int(gerald.losses)
 		"gerald_caught": return 1 if int(gerald.stage) > 0 else 0                        # (Gerald is the first)
+		"gold_medals": return sizes.keys().filter(func(f): return medal(f) == 3).size()
 		"mum_caught": return 1 if int(gerald.stage) >= VFData.GERALD.size() else 0      # (The Duchess is the last)
 		"books":
 			var n := 0

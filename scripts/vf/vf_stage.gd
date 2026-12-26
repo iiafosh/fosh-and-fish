@@ -278,8 +278,14 @@ func _layer(cb: Callable) -> Control:
 	c.size = SCENE
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	c.draw.connect(cb)
+	sea_wide(c)
 	root.add_child(c)
 	return c
+
+## The engine leaves a Control out while its own box is off the screen, and takes that box anew at every draw. A layer that draws
+## all over the sea needs the whole sea for a box, or its fish are gone wherever you can't see the bay.
+func sea_wide(c: Control) -> void:
+	c.draw.connect(func(): RenderingServer.canvas_item_set_custom_rect(c.get_canvas_item(), true, WORLD.grow(600.0)))
 
 func _tex(path: String) -> Texture2D:
 	var full := (path if path.begins_with("res://") else ART + path)
@@ -1092,9 +1098,16 @@ func _process(delta: float) -> void:
 	_set_frame()
 	_tick_merchant(delta)
 	_fleet_tick()
+	var floating := _cast_t < 0.0 and not reeled and _reel_t < 0.0
 	for f in _fish:
 		# wander toward a target in deep enough water; turn at a limited rate
-		if f.pos.distance_to(f.target) < 40.0 or not _in_water(f.target, 0.18):
+		if boat_speed > 170.0 and f.pos.distance_to(boat_pos) < 250.0:         # here comes a boat: out of the way!
+			f.target = f.pos + (f.pos - boat_pos).normalized() * 300.0
+			f.speed = 150.0
+		elif floating and f.pos.distance_to(_bobber) < 360.0 and randf() < delta * 0.35:      # what's that? a look at the float, and off again
+			f.target = _bobber + Vector2.from_angle(randf() * TAU) * randf_range(26.0, 60.0)
+			f.speed = randf_range(45.0, 70.0)
+		elif f.pos.distance_to(f.target) < 40.0 or not _in_water(f.target, 0.18):
 			for _i in 12:
 				var cand: Vector2 = f.pos + Vector2.from_angle(randf() * TAU) * randf_range(150, 420)
 				if _open_water(cand) and _in_water((f.pos + cand) * 0.5, 0.12):
@@ -1188,6 +1201,7 @@ func _process(delta: float) -> void:
 	_tick_catch(delta)
 	_tick_camera(delta)
 	_tick_daylight(delta)
+	_tick_company(delta)
 	_leap_wait -= delta
 	if _leap_wait <= 0.0:
 		_leap_wait = randf_range(8.0, 20.0)
@@ -1542,12 +1556,20 @@ func show_catch(res: Dictionary) -> float:
 		return 0.0
 	var names: Array = fish.keys()
 	names.sort_custom(func(a, b): return VFData.FISH[a].price > VFData.FISH[b].price)
-	var best: String = names[0]
-	var lv := _show_level(res, best)
+	var giant: bool = String(res.get("size", {}).get("kind", "")) == "giant"       # (then it's the star, whatever else is in there)
+	var best: String = res.size.fish if giant else names[0]
+	var lv := 2 if giant else _show_level(res, best)
 	var sp := _species_entry(best)
 	if sp.tex != null:
-		_dart = {"sp": sp, "from": _bobber + Vector2.from_angle(randf() * TAU) * 170.0, "pos": _bobber, "t": 0.0}
-	_catch = {"t": 0.0, "fight": CATCH_BITE, "burst": CATCH_BITE + CATCH_FIGHT[lv], "lv": lv, "best": best, "extras": _school(fish, int(res.get("count", 1))),
+		var from := _bobber + Vector2.from_angle(randf() * TAU) * 170.0
+		for f in _fish:                         # one like it is close by: then it's that one (and it's gone from there)
+			if f.sp.tex != sp.tex or f.pos.distance_to(_bobber) > 330.0: continue
+			from = f.pos
+			f.pos = Vector2(-1e5, -1e5)
+			f.target = f.pos
+			break
+		_dart = {"sp": sp, "from": from, "pos": from, "t": 0.0}
+	_catch = {"t": 0.0, "giant": giant, "fight": CATCH_BITE, "burst": CATCH_BITE + CATCH_FIGHT[lv], "lv": lv, "best": best, "extras": _school(fish, int(res.get("count", 1))),
 		"nibbled": false, "on": false, "boil": 0.0,
 		"felt": not VF.auto_cast, "reeled": res.get("reel", "") != ""}   # the phone buzzes: never on auto-fish, and the mini-game had its own bite
 	return CATCH_BITE + CATCH_FIGHT[lv] + CATCH_FLIGHT[lv]
@@ -1651,6 +1673,9 @@ func _burst() -> void:
 	if lv > 0: _last_big_show = _t
 	if lv == 2: _shake = 1.0
 	_leap(c.best, at, lv, 0.0, true, c.felt)
+	if c.get("giant", false) and not _leapers.is_empty():
+		_leapers[-1].size *= 1.45
+		_leapers[-1].name = "Giant %s!" % c.best
 	var i := 0
 	for f in c.extras:
 		i += 1
@@ -1676,12 +1701,47 @@ func _wild_leap() -> void:
 	var p = _rand_point(func(q): return _in_water(q, 0.3) and q.distance_to(from_boat) > 260.0 and q.distance_to(_bobber) > 180.0, 60, view.intersection(WORLD))
 	if p == null: return
 	var fish_name: String = "Dolphin" if "Dolphin" in names and randf() < 0.6 else names.pick_random()
+	_hop(fish_name, p, p + Vector2(randf_range(70.0, 130.0) * _bulk(fish_name) * (1.0 if randf() < 0.5 else -1.0), randf_range(-12.0, 12.0)))
+
+func _bulk(fish_name: String) -> float:
+	return 1.5 if fish_name in ["Dolphin", "Shark"] else 1.0
+
+## at full speed, out on the water: one or two of the locals jump along beside the boat. They think it's a race.
+var _full_t := 0.0                # seconds at (nearly) full speed
+var _company_wait := 0.0
+var _company_from := Vector2.ZERO # (where the boat was, for which way it's going)
+var _raced := false               # he's said it once
+const RACE_LINES := ["They think it's a race.", "Look who's keeping up!", "It's not a race. ...It's a bit of a race."]
+
+func _tick_company(delta: float) -> void:
+	var way := boat_pos - _company_from
+	_company_from = boat_pos
+	_full_t = _full_t + delta if boat_speed > 270.0 and way.length() < 60.0 else 0.0
+	_company_wait -= delta
+	if _full_t < 1.6 or _company_wait > 0.0 or way.length() < 0.5 or _mask == null: return
+	var names: Array = VFData.BIOMES.get(_biome, {}).get("fish", []).filter(func(f): return not f in ["Turtle", "Guardian", "Galactic Crab"])
+	if names.is_empty(): return
+	var f: String = "Dolphin" if "Dolphin" in names else names.pick_random()
+	way = way.normalized()
+	var side := way.orthogonal() * (1.0 if randf() < 0.5 else -1.0)
+	var any := false
+	for i in randi_range(1, 3):
+		var at := boat_pos + way * (90.0 + 70.0 * i) + side * (150.0 + 46.0 * i)
+		var to := at + way * boat_speed * 0.72                 # (it lands still level with the boat)
+		if not _open_water(at) or not _open_water(to) or not _open_water((at + to) * 0.5): continue
+		_hop(f, at, to, 0.1 * i)
+		any = true
+	_company_wait = randf_range(1.1, 2.2) if any else 0.4
+	if any and not _raced and not talking():
+		_raced = true
+		say(RACE_LINES.pick_random(), 2.8)
+
+func _hop(fish_name: String, p: Vector2, to: Vector2, delay := 0.0) -> void:
 	var t: Texture2D = _tex("fish/%s.png" % VFData.slug(fish_name))
 	if t == null: return
 	var u: float = float(_scene.get("unit_px", 56.0))
-	var big: float = 1.5 if fish_name in ["Dolphin", "Shark"] else 1.0
-	var to: Vector2 = p + Vector2(randf_range(70.0, 130.0) * big * (1.0 if randf() < 0.5 else -1.0), randf_range(-12.0, 12.0))
-	_leapers.append({"tex": t, "name": fish_name, "from": p, "to": to, "ofs": Vector2.ZERO, "t": 0.0, "land": -1.0, "lv": 0, "main": false,
+	var big := _bulk(fish_name)
+	_leapers.append({"tex": t, "name": fish_name, "from": p, "to": to, "ofs": Vector2.ZERO, "t": -delay, "land": -1.0, "lv": 0, "main": false,
 		"dur": 0.62 + 0.14 * big, "h": randf_range(60.0, 90.0) * big, "size": u * 1.5 * big})
 	_water_kick(p, 0.5)
 
@@ -1767,6 +1827,7 @@ func _draw_catch() -> void:
 				var fs := 44
 				var tw := font.get_string_size(f.name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 				var lp: Vector2 = pos + Vector2(-tw * 0.5, -f.size * 0.75)
+				lp.x = clampf(lp.x, view.position.x + 14.0, maxf(view.position.x + 14.0, view.end.x - tw - 14.0))
 				over.draw_string_outline(font, lp, f.name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 10, Color(0.1, 0.16, 0.2, glow))
 				over.draw_string(font, lp, f.name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 0.95, 0.72, glow))
 		over.draw_set_transform(ground, 0.0, Vector2(1.0, 0.42))
@@ -1943,14 +2004,19 @@ func on_honk() -> void:
 			f.target = f.pos + ((f.pos as Vector2) - boat_pos).normalized() * 320.0
 			f.speed = 120.0
 
-func spawn_find(kind: String) -> void:
-	if _floaters.size() >= 3 or _mask == null: return
+func spawn_find(kind: String) -> bool:
+	if _floaters.size() >= 3 or _mask == null: return false
 	var p = _rand_point(func(q): return _open_water(q) and q.y > 400.0 and q.distance_to(boat_pos) > 300.0, 300, view.grow(-60.0).intersection(WORLD))
-	if p == null: return
+	if kind == "parcel": p = _resident_spot(false)       # (somewhere no button covers it)
+	if p == null: return false
 	var heading: Vector2 = (view.get_center() - (p as Vector2)).normalized().rotated(randf_range(-0.7, 0.7))
 	_floaters.append({"kind": kind, "tex": _tex("life/%s.png" % kind), "pos": p, "vel": heading * randf_range(8.0, 15.0), "t": 0.0, "ph": randf() * TAU,
-		"dir": 1.0 if heading.x >= 0.0 else -1.0})
+		"dir": 1.0 if heading.x >= 0.0 else -1.0, "life": FIND_LIFE})
+	if kind == "parcel":                        # (it's for you: it waits)
+		_floaters[-1].vel = Vector2.ZERO
+		_floaters[-1].life = 900.0
 	_add_ripple(p, 40.0, 2.0)
+	return true
 
 ## One of the biome's finds turns up somewhere worth sailing to (vf_fun.gd picks which and when)
 func spawn_resident(id: String) -> void:
@@ -2117,7 +2183,7 @@ func _tick_finds(delta: float) -> void:
 		f.pos += f.vel * delta
 		if randf() < delta * 0.35: _add_ripple(f.pos, 30.0, 1.5, 0.0)
 		if (f.pos as Vector2).distance_to(boat_pos) < SCOOP_R and f.t > 0.5: _scoop.call_deferred(f)
-	_floaters = _floaters.filter(func(f): return f.t < FIND_LIFE and _in_water(f.pos, 0.05))
+	_floaters = _floaters.filter(func(f): return f.t < f.life and _in_water(f.pos, 0.05))
 	_tick_ducklings(delta)
 	if not _resident.is_empty():
 		_resident.t += delta
@@ -2135,7 +2201,7 @@ func _draw_finds() -> void:
 	if info.is_empty(): return
 	_draw_ducklings()
 	for f in _floaters:
-		_draw_find(f, float(info[f.kind]), float(info.cell), FIND_LIFE, FIND_SITS.water)
+		_draw_find(f, float(info[f.kind]), float(info.cell), f.life, FIND_SITS.water)
 	if not _resident.is_empty():
 		_draw_find(_resident, float(info[_resident.id]), float(info.cell), VFData.FIND_SECS, FIND_SITS[_resident.sits])
 

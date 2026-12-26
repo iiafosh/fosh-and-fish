@@ -102,6 +102,7 @@ var perfect := true          # never slipped out once caught
 var derby := false           # a Fishing Derby round (setup_derby): points, a short ending, no easing
 var derby_points := 0        # what it scored (vf_derby sets it the moment the round is decided)
 var derby_combo := 0
+var derby_note := ""         # (Today's Five plays these rounds too, vf_five.gd, with its own words at the end)
 # column units: 0 = bottom, 1 = top
 var zone_y := 0.0
 var zone_v := 0.0
@@ -182,6 +183,8 @@ var _hit_t := 9.0
 
 ## which fish bit: rolled with the real species odds, so rare fish are rare here too
 static func pick_biter() -> Array:
+	var guest: int = VFData.BIOMES[VF.biome].fish.find(String(VF.cast_bonus.get("guest", "")))      # (you cast at its shadow: it's that one)
+	if guest >= 0: return [VF.cast_bonus.guest, guest]
 	var odds: Array = VF.species_odds("", "", -1.0, float(VF.cast_bonus.get("quality", 1.0)))     # (a big shadow: a rarer one bites)
 	var names: Array = VFData.BIOMES[VF.biome].fish
 	var roll := randf()
@@ -390,7 +393,7 @@ func _build_labels() -> void:
 	var pips := ""
 	var lvl := int(round(reel_power * 10.0))
 	for i in 10: pips += "•" if i < lvl else "·"
-	rp.add_child(main.lbl("Derby: the same rod for everyone" if derby else "%s  reel power %d/10" % [VF.rod, lvl], 13, Color("#1a8a9d")))
+	rp.add_child(main.lbl("The same rod for everyone" if derby else "%s  reel power %d/10" % [VF.rod, lvl], 13, Color("#1a8a9d")))
 	rp.position = Vector2(RING.x - 130, RING.y + RING_R + 70)   # under the timer bar, above the hint
 	rp.size = Vector2(260, 24)
 	rp.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -791,7 +794,8 @@ func _finish(w: bool) -> void:
 		status.add_theme_color_override("font_color", Color("#16865a"))
 		_pop("PERFECT!" if perfect else PUNS.pick_random(), Color("#ffcf4a"))
 		var extra := "  ·  x%d in a row!" % streak if streak >= 2 else ""
-		if derby: _sub("+%d points%s" % [derby_points, ("  ·  x%d combo!" % derby_combo) if derby_combo >= 2 else ""], Color("#159a64"))
+		if derby_note != "": _sub(derby_note, Color("#159a64"))
+		elif derby: _sub("+%d points%s" % [derby_points, ("  ·  x%d combo!" % derby_combo) if derby_combo >= 2 else ""], Color("#159a64"))
 		else: _sub("+%d%% fish!%s" % [int(round(VFData.MINIGAME_FISH_BONUS * 100.0)), extra], Color("#159a64"))
 		_shake = 1.0
 		_confetti(COL.position + Vector2(COL.size.x * 0.5, 40.0))
@@ -813,7 +817,7 @@ func _finish(w: bool) -> void:
 		status.text = "IT GOT AWAY!"
 		status.add_theme_color_override("font_color", Color("#d9594e"))
 		_pop(["PFFFT!", "BLEHHH!", "NOPE!"].pick_random(), Color("#ff9db5"))
-		_sub("Missed! The combo starts again" if derby else "Slippery! Normal catch, no bonus", Color("#5d6f78"))
+		_sub(derby_note if derby_note != "" else "Missed! The combo starts again" if derby else "Slippery! Normal catch, no bonus", Color("#5d6f78"))
 		_shake = 0.4
 		for i in 6:      # a wet raspberry: pbbbbt
 			get_tree().create_timer(0.05 + i * 0.055).timeout.connect(func(): AudioManager.play_sfx("bubble", -5.0, randf_range(0.4, 0.52)))

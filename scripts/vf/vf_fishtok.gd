@@ -113,6 +113,11 @@ const REACTS := {
 	"streak": [
 		{"by": "npc", "v": "scene", "cap": "that's {n} bullseyes in a row for @{me}. at this point the fish should just get in the boat #{btag}tok #streak", "sticker": "{n} in a row",
 			"say": ["{n}?? I'm on zero", "the fish are filing a complaint", "@{me} blink if you're a robot"]}],
+	"giant": [
+		{"by": "npc", "v": "fish", "cap": "@{me} pulled a {n} cm {fish} out of the {biome}. {n}. I've lived in smaller flats #{ftag}tok #giant", "sticker": "{n} cm!!",
+			"say": ["that's not a fish that's a landlord", "@{me} where do you even PUT it", "mine was bigger. it got away. trust me"]},
+		{"by": "fish", "v": "fish", "cap": "they got Big Dave. {n} cm of pure confidence. @{me} we will remember this #{ftag}tok #ripbigdave", "sticker": "not Big Dave",
+			"say": ["he owed me money", "he was so tall", "who's going to reach the top shelf now"]}],
 	"storm": [
 		{"by": "npc", "v": "scene", "cap": "storm over the {biome} and @{me} is STILL out there fishing. respect. or concern #{btag}tok #storm", "sticker": "still fishing",
 			"say": ["the big ones come up in a storm", "someone bring them a towel", "@{me} wave if you need help"]},

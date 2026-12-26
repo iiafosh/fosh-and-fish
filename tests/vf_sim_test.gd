@@ -1,6 +1,7 @@
 extends SceneTree
 ## Headless balance + correctness check for the VF simulation.
 ## Run: Godot_console.exe --headless --path . -s res://tests/vf_sim_test.gd
+## A part of it, to run them side by side: ... -- --part=1 (up to 5: the bots that play Reel it in! are the slow ones)
 
 var failures := 0
 
@@ -11,7 +12,27 @@ func check(cond: bool, msg: String) -> void:
 		failures += 1
 		print("  FAIL ", msg)
 
+var part := 0                          # 0: all of them
+
 func _init() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--part="): part = int(a.substr(7))
+	if part in [0, 1]: _test_core()
+	if part in [0, 2]:
+		_test_v1()
+		_test_idle()
+		_test_rookie_rounds()
+		_test_first_rebirth()
+		_test_gerald()
+		_test_finds()
+		_test_collecting()
+		_test_hats()
+		_test_world()
+		_test_audit()
+		_test_orders()
+	process_frame.connect(_with_autoloads, CONNECT_ONE_SHOT)
+
+func _test_core() -> void:
 	var g = load("res://scripts/vf/vf_game.gd").new()
 	g.autosave = false
 	g.name = "VF"
@@ -324,34 +345,28 @@ func _init() -> void:
 	check(VFData.ui_scale_for(800.0) == 1.0 and VFData.ui_scale_for(0.0) == 1.0, "tablet / unknown -> desktop layout")
 	check(VFData.ui_scale_for(200.0) <= 1.6, "tiny screens are capped")
 
-	_test_v1()
-	_test_idle()
-	_test_rookie_rounds()
-	_test_first_rebirth()
-	_test_gerald()
-	_test_finds()
-	_test_collecting()
-	_test_hats()
-	_test_world()
-	_test_audit()
-	_test_orders()
-	process_frame.connect(_with_autoloads, CONNECT_ONE_SHOT)
-
 
 ## the tests that play the real mini-game need the autoloads, which exist from the first frame on
 func _with_autoloads() -> void:
-	_test_haptics()
+	if part in [0, 3, 4, 5]: _with_the_game()
+	print("\n%s (%d failures)" % ["PASS" if failures == 0 else "FAILED", failures])
+	quit(1 if failures else 0)
+
+func _with_the_game() -> void:
 	var v = load("res://tests/reel_bot.gd").vf()
 	v.autosave = false                   # (the autoload holds the real save: it must never be written from here)
 	v._apply(v._defaults.duplicate(true))
-	_test_rookie_bots(v)
-	_test_rival_bots(v)
-	_test_lose_streak(v)
+	if part in [0, 3]: _test_rookie_bots(v)
+	if part in [0, 4]:
+		_test_rival_bots(v)
+		_test_lose_streak(v)
+	if part in [3, 4]: return
+	_test_haptics()
 	_test_resident_timing(v)
 	_test_counters(v)
+	_test_sizes()
+	_test_five()
 	_test_story()                       # (vf_story.gd names the autoloads: it can only be loaded here)
-	print("\n%s (%d failures)" % ["PASS" if failures == 0 else "FAILED", failures])
-	quit(1 if failures else 0)
 
 
 ## the phone's vibration stays short and gentle, whoever tunes it (docs/MISSING_LIST.md part 2)
@@ -948,7 +963,7 @@ func _test_counters(v) -> void:
 	v.biome = "River"
 	var known := ["level", "prestige", "species", "finds", "books", "crews", "ducks", "hats", "gerald_losses", "gerald_caught", "mum_caught",
 		"fish", "trips", "chests", "money_earned", "honks", "robbed", "thieves", "crab_pokes", "gull_pokes", "bottles", "reel_wins", "reel_losses", "perfect_rounds", "blanks", "glass_taps", "voyages",
-		"bullseyes", "best_streak", "orders", "wishes", "rainbows"]      # (vf_world.gd and the merchant's order: see _test_orders)
+		"bullseyes", "best_streak", "orders", "wishes", "rainbows", "giants", "gold_medals"]      # (vf_world.gd and the merchant's order: see _test_orders)
 	var all_known := true
 	for a in VFData.ACHIEVEMENTS:
 		if not a.stat in known:
@@ -1801,6 +1816,133 @@ func _test_orders() -> void:
 	for id in ["bull_1", "bull_50", "streak_5", "orders_7", "wish_10", "rainbow_5"]:
 		if VFData.ach_def(id).is_empty(): known = false
 	check(known and "bull_1" in g.ach_ready() and not "streak_5" in g.ach_ready(), "the new achievements: a first bullseye is ready to claim, five in a row isn't yet")
+	g.queue_free()
+
+func _test_five() -> void:
+	print("== Today's Five")
+	var g = load("res://scripts/vf/vf_game.gd").new()
+	g.autosave = false
+	g._apply(g._defaults.duplicate(true))
+	var fine := true
+	var seen := {}
+	for day in range(1, 731):
+		var f: Array = VFData.five_fish(day)
+		if f.size() != 5 or f != VFData.five_fish(day): fine = false
+		for i in 5:
+			seen[f[i]] = true
+			if f.count(f[i]) != 1 or not VFData.BIOME_ORDER.any(func(b): return VFData.BIOMES[b].fish[i] == f[i]): fine = false
+	check(fine and seen.size() == VFData.FISH_ORDER.size(), "two years of days: five different fish, one of each tier, the same whenever you ask (%d kinds)" % seen.size())
+	check(VFData.five_day(Time.get_unix_time_from_datetime_string("2026-12-06T23:59:00")) == 1 and VFData.five_day(Time.get_unix_time_from_datetime_string("2026-12-07T00:00:01")) == 2, "day 1 is 6 December 2026, and it turns at midnight UTC")
+	var today: int = g.five_now()
+	var m0: int = g.money
+	var pays := []
+	for r in [[true, false], [true, true], [false, true]]: pays.append(g.five_result(today, r[0], r[1]))
+	check(g.five_left() == 2 and pays[0] > 0 and pays[1] > pays[0] and pays[2] == 0 and g.money - m0 == pays[0] + pays[1], "a catch pays, a perfect one pays more, one that got away nothing (%s)" % str(pays))
+	var back = load("res://scripts/vf/vf_game.gd").new()
+	back.autosave = false
+	back._apply(JSON.parse_string(JSON.stringify(g.to_dict())))
+	check(back.five_left() == 2 and back.five_res(today) == [1, 2, 0], "closing the game halfway keeps the rounds you played")
+	for _i in 4: g.five_result(today, true, false)
+	check(g.five_left() == 0 and g.five_res(today).size() == 5 and int(g.five.days) == 1, "one go a day")
+	check(g.five_result(today - 1, true, true) == 0 and g.five_left() == 0, "a clock set back gets no second go")
+	back.five = {"day": back.five_now() + 1, "res": [1, 1, 1, 1, 1], "days": 4}
+	check(back.five_left() == 0, "a day ahead (the clock was moved): it waits for that day")
+	back.five = {"day": back.five_now() + 365, "res": [1, 1, 1, 1, 1], "days": 4}
+	check(back.five_left() == 5 and int(back.five.days) == 4, "a clock that was a year wrong once doesn't lock it for a year")
+	var p0: int = g.pearls
+	for k in range(1, 30): for _i in 5: g.five_result(today + k * 3, true, false)      # (every third day: nothing is lost)
+	check(int(g.five.days) == 30 and g.pearls - p0 == 150, "gifts at 3, 7, 14 and 30 days played, with gaps (%d Pearls)" % (g.pearls - p0))
+	check(VFData.five_next(0) == [3, 10] and VFData.five_next(30) == [60, 50], "and there's always a next one")
+	for junk in [null, 5, {"day": "x", "res": "y"}, {"day": -4, "res": [9, -3, 1, 1, 1, 1, 1], "days": -1}]: back._five_apply(junk)
+	check(back.five.res == [2, 0, 1, 1, 1] and back.five.day == 0 and back.five.days == 0, "a strange save doesn't break it")
+	g._apply(g._defaults.duplicate(true))
+	check(g.parcel == 0.0, "a new game has no parcel waiting")
+	g.tutorial = 99
+	for t in [[600.0, 0.0], [4.0 * 3600.0, 4.0], [90.0 * 3600.0, VFData.PARCEL_CASTS[1]]]:
+		g.parcel = 0.0
+		g.idle_seen = Time.get_unix_time_from_system() - t[0]
+		g.offline_check()
+		check(absf(g.parcel - t[1]) < 0.01, "away %.1f hours: a parcel worth %.1f casts" % [t[0] / 3600.0, g.parcel])
+	g.free()
+	back.free()
+
+func _test_sizes() -> void:
+	print("== fish sizes: one fish a cast gets the ruler")
+	var fine: bool = VFData.FISH_CM.size() == VFData.FISH_ORDER.size() and VFData.FISH_NOTES.size() == VFData.FISH_ORDER.size()
+	for f in VFData.FISH_ORDER:
+		var r: Array = VFData.FISH_CM.get(f, [0, 0])
+		if int(r[0]) < 1 or int(r[1]) <= int(r[0]) * 1.3 or String(VFData.FISH_NOTES.get(f, "")).length() > 60: fine = false
+	check(fine, "all 20 fish have a size and a short line about them")
+	check(VFData.size_medal("Cod", 0) == 0 and VFData.size_medal("Cod", 50) == 1 and VFData.size_medal("Cod", 100) == 2 and VFData.size_medal("Cod", 110) == 2 and VFData.size_medal("Cod", 111) == 3,
+		"medals: bronze, silver near the top of its range, gold past it")
+	check(VFData.cm_text(38) == "38 cm" and VFData.cm_text(124) == "1.24 m" and VFData.size_like(19) == "a banana" and VFData.size_like(5000) != "", "sizes in words")
+	var g = load("res://scripts/vf/vf_game.gd").new()
+	g.autosave = false
+	root.add_child(g)
+	g._apply(g._defaults.duplicate(true))
+	g.rng.seed = 11
+	var first_giant := -1
+	var first_chest := -1
+	for i in 40:
+		g._last_cast_ms = -100000
+		var res: Dictionary = g.cast()
+		if first_giant < 0 and res.size.get("kind", "") == "giant": first_giant = i + 1
+		if first_chest < 0 and not res.chest.is_empty(): first_chest = i + 1
+	check(first_giant > 0 and first_giant <= VFData.GIANT_FIRST + 2, "your first giant comes early (cast %d)" % first_giant)
+	check(first_chest > 0 and first_chest <= g.FIRST_CHEST + 1, "... and your first chest (cast %d)" % first_chest)
+	g.level = 60
+	g.rod = "Plastic Rod"
+	var n := 0
+	var giants := 0
+	var records := 0
+	var honest := true
+	for i in 4000:
+		g._last_cast_ms = -100000
+		var before: Dictionary = g.sizes.duplicate()
+		var res: Dictionary = g.cast()
+		if res.size.is_empty():
+			if res.count > 0: honest = false
+			continue
+		n += 1
+		var s: Dictionary = res.size
+		if not res.fish.has(s.fish) or int(s.old) != int(before.get(s.fish, 0)) or int(g.sizes[s.fish]) != maxi(int(s.old), int(s.cm)): honest = false
+		if s.record != (int(s.old) > 0 and int(s.cm) > int(s.old)): honest = false
+		if (s.kind == "giant") != (int(s.cm) > int(VFData.FISH_CM[s.fish][1])) or (int(s.pay) > 0) != (s.kind == "giant"): honest = false
+		if s.kind == "giant": giants += 1
+		if s.record: records += 1
+	check(honest, "the ruler measures a fish that's in the catch, keeps your longest, and only giants pay")
+	var per: float = float(n) / maxf(giants, 1)
+	check(per > 28.0 and per < 62.0, "about one cast in 45 has a giant (1 in %.0f)" % per)
+	check(records > 5 and records < 120, "a record is news, not routine (%d in %d casts)" % [records, n])
+	var kept: Dictionary = g.sizes.duplicate()
+	g.auto_cast = true
+	var quiet := true
+	for i in 200:
+		g._last_cast_ms = -100000
+		if not g.cast().size.is_empty(): quiet = false
+	g.auto_cast = false
+	check(quiet and g.sizes == kept, "auto-fish measures nothing: a record is yours")
+	g.sizes = {"Cod": 170, "Dolphin": 200}
+	check(g.stat_value("gold_medals") == 1 and g.medal("Cod") == 3 and g.medal("Dolphin") == 1 and g.medal("Shark") == 0, "gold medals are counted")
+	var d: Dictionary = g.to_dict().duplicate(true)
+	d.sizes = {"Cod": 99, "Boot": 5, "Shark": 99999}
+	g._apply(d)
+	check(g.sizes == {"Cod": 99, "Shark": 928}, "the save keeps the records, and drops nonsense (%s)" % [g.sizes])
+	d.erase("sizes")
+	g._apply(d)
+	check(g.sizes.is_empty(), "a save from before sizes: none measured yet")
+	# the shadow in the water is the fish that bites
+	g._apply(g._defaults.duplicate(true))
+	var there := true
+	var seen := {}
+	for i in 300:
+		g._last_cast_ms = -100000
+		var who: String = g.shadow_fish()
+		seen[who] = true
+		g.cast_bonus = {"kind": "shadow", "bull": i % 2 == 0, "quality": 2.0, "guest": who}
+		var res: Dictionary = g.cast()
+		if res.count > 0 and (not res.fish.has(who) or res.size.fish != who): there = false
+	check(there and not seen.has("Raw Fish") and seen.size() >= 2, "hit a big shadow and that very fish is in the catch (%s)" % [seen.keys()])
 	g.queue_free()
 
 func _test_story() -> void:

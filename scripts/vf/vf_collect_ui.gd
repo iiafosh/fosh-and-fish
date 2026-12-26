@@ -424,7 +424,7 @@ func panel_aquarium() -> void:
 		var y := randf_range(0.2, 0.74)
 		if String(w[1]) == "Galactic Crab": y = 0.86  # (it walks the sand)
 		_swim.append({"f": w[0], "name": w[1], "row": w[2], "x": randf_range(0.08, 0.92), "y": y, "home": y, "v": v, "face": signf(v),
-			"ph": randf() * TAU, "k": randf_range(0.85, 1.15), "flee": 0.0, "act": "", "act_t": 0.0, "munch": 0.0})
+			"ph": randf() * TAU, "k": randf_range(0.85, 1.0) * [1.0, 1.05, 1.2, 1.5][VF.medal(w[0]) if VFData.FISH.has(w[0]) else 0], "flee": 0.0, "act": "", "act_t": 0.0, "munch": 0.0})
 	var crowd := clampi(1 + who.size() / 6, 1, 4)   # the more there is to see, the more come to see it
 	for i in crowd:
 		_vis.append(_visitor((i + randf_range(0.2, 0.8)) / crowd))

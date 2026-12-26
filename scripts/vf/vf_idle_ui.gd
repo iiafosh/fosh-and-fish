@@ -57,8 +57,8 @@ func build_hud() -> void:
 	m.add_side_pill(auto_pill, m.mode_pill.get_index())
 	# Daily: a gift first in the top-right row, with a badge when something waits
 	gift_btn = m.pill_button("gift", "Daily", "")
-	gift_btn.tooltip_text = "Daily rewards: the 7-day calendar and the daily spin"
-	gift_btn.pressed.connect(func(): m._open_panel("daily", "Calendar" if VF.daily_ready_in() <= 0.0 or not VF.spin_free() else "Spin"))
+	gift_btn.tooltip_text = "Every day: the calendar, the spin and Today's Five"
+	gift_btn.pressed.connect(func(): m._open_panel("quests", "Calendar" if VF.daily_ready_in() <= 0.0 else "Spin" if VF.spin_free() else m.five.TAB if m.five.waiting() else "Calendar"))
 	m.top_right.add_child(gift_btn)
 	m.top_right.move_child(gift_btn, 0)
 	_style_auto()
@@ -83,7 +83,7 @@ func _style_auto() -> void:
 func _refresh_hud() -> void:
 	auto_pill.visible = VF.auto_unlocked() and not m.launcher_open()
 	gift_btn.visible = VF.level >= VFData.DAILY_LEVEL
-	m.pill_badge(gift_btn, (1 if VF.daily_ready_in() <= 0.0 else 0) + (1 if VF.spin_free() else 0))
+	m.pill_badge(gift_btn, (1 if VF.daily_ready_in() <= 0.0 else 0) + (1 if VF.spin_free() else 0) + (1 if m.five != null and m.five.waiting() else 0))
 
 
 func tick(_delta: float) -> void:

@@ -126,7 +126,7 @@ func offer(biome: String) -> void:
 		waited += m.get_process_delta_time()
 	await tree.create_timer(0.6).timeout
 	if biome in VF.story_seen or VF.biome != biome or VF.tutorial < 99: return
-	if m.overlay.visible or m.minigame != null or m.launcher_open() or (m.derby != null and m.derby.running): return
+	if m.overlay.visible or m.minigame != null or m.launcher_open() or m.in_run(): return
 	if m.phone != null and m.phone.visible and not VF.tok_dock: return
 	at = biome
 	m._open_panel("story")

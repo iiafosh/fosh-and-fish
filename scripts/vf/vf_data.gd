@@ -137,6 +137,35 @@ const DERBY_SECS := 180.0
 ## after a week: [up to this rank, Event Stars, hat]
 const DERBY_PRIZES := [[1, 150, "derby_cup"], [3, 100, "derby_cup"], [10, 50, ""], [1000000, 15, ""]]
 
+## Today's Five (DERIVED, vf_five.gd): five rounds a day at the Derby's one fair difficulty, one fish of each tier, picked from every
+## biome by the UTC date: the same five for everyone. Day 1 was 2026-12-06.
+const FIVE_ZERO := 20792                 # (that day's number since 1970, minus one)
+const FIVE_PAY := [0.0, 1.5, 2.5]        # what each pays, in casts: got away, caught, perfect
+const FIVE_GIFTS := {3: 10, 7: 25, 14: 40, 30: 75}      # Pearls after this many days played (not in a row), then FIVE_MORE every 30
+const FIVE_MORE := 50
+
+static func five_day(unix: float) -> int:
+	return int(unix / 86400.0) - FIVE_ZERO
+
+static func five_fish(day: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = day * 7919 + 5
+	var out := []
+	for tier in 5:
+		var f := ""
+		while f == "" or f in out: f = BIOMES[BIOME_ORDER[rng.randi() % BIOME_ORDER.size()]].fish[tier]
+		out.append(f)
+	return out
+
+static func five_gift(days: int) -> int:
+	return int(FIVE_GIFTS.get(days, FIVE_MORE if days > 30 and days % 30 == 0 else 0))
+
+## the next gift after this many days: [days, Pearls]
+static func five_next(days: int) -> Array:
+	var d := days + 1
+	while five_gift(d) == 0: d += 1
+	return [d, five_gift(d)]
+
 static func derby_tier(round_i: int) -> int:
 	return mini(4, maxi(0, round_i) / 2)
 
@@ -186,6 +215,55 @@ const FISH_ORDER := ["Raw Fish", "Raw Salmon", "Cod", "Tropical Fish", "Pufferfi
 	"Fiery Pufferfish", "Hot Cod", "Squid", "Turtle", "Dolphin", "Guardian",
 	"Emerald Squid", "Rainbow Fish", "Space Fish", "Galactic Crab", "Shark",
 	"Alien Fish", "Artifact Fish", "Dark Puffer", "Dark Tuna"]
+
+# ---- how big they are (not in the bot, all DERIVED): one fish of every cast of yours is measured (VF._measure)
+## cm from a small one to a big one. Past the big end is a giant, short of the small end a tiny one.
+const FISH_CM := {
+	"Raw Fish": [12, 30], "Raw Salmon": [45, 95], "Cod": [40, 110], "Tropical Fish": [6, 22], "Pufferfish": [15, 55],
+	"Fiery Pufferfish": [18, 60], "Hot Cod": [45, 120], "Squid": [30, 140], "Turtle": [50, 130], "Dolphin": [170, 320],
+	"Guardian": [140, 300], "Emerald Squid": [60, 210], "Rainbow Fish": [25, 85], "Space Fish": [35, 150], "Galactic Crab": [40, 190],
+	"Shark": [240, 580], "Alien Fish": [60, 260], "Artifact Fish": [80, 340], "Dark Puffer": [70, 290], "Dark Tuna": [190, 480],
+}
+const GIANT_CHANCE := 1.0 / 45.0  # a cast. Doubled while that fish is biting best (FISH_LIKES), and for a bullseye
+const GIANT_MAX := 1.6            # up to this many times the big end
+const GIANT_PAY := 3.0            # casts' worth, like a find
+const GIANT_FIRST := 12           # your first one comes by this cast at the latest, so you know they're out there
+const TINY_CHANCE := 1.0 / 60.0
+const SILVER_AT := 0.75           # medals: bronze for one measured, silver from here (small end 0, big end 1), gold for a giant
+const MEDALS := ["", "Bronze", "Silver", "Gold"]
+const SIZE_LIKE := [[4, "a coin"], [9, "a teabag"], [14, "a sock"], [20, "a banana"], [30, "a shoe"], [42, "a cat"], [58, "a wide cat"], [75, "a guitar"],
+	[100, "a bathtub, across"], [130, "a goat"], [170, "a bicycle"], [210, "a door"], [260, "a horse"], [330, "a piano"], [420, "a small car"], [560, "a big car"], [760, "a bus stop"],
+	[1000, "a bus"]]
+## the captain on each of them (its page in the Fish Book)
+const FISH_NOTES := {
+	"Raw Fish": "It's called that because nobody cooked it.", "Raw Salmon": "Swims up rivers for fun. Can't explain why.",
+	"Cod": "Has never once been surprised.", "Tropical Fish": "On holiday. Permanently.",
+	"Pufferfish": "Don't argue with it. It gets bigger.", "Fiery Pufferfish": "Same as the other one, with opinions.",
+	"Hot Cod": "Comes out of the water already done.", "Squid": "Ten arms and still can't open a jar.",
+	"Turtle": "Was here before the river. Isn't in a hurry.", "Dolphin": "Laughs at your jokes. Laughs at you, too.",
+	"Guardian": "Guards something. Won't say what.", "Emerald Squid": "Would like you to know it's the expensive one.",
+	"Rainbow Fish": "Knows exactly how good it looks.", "Space Fish": "Nobody told it there's no water up there.",
+	"Galactic Crab": "Walks sideways across the galaxy.", "Shark": "Just wants a hug. Don't.",
+	"Alien Fish": "Took one look at us and wrote something down.", "Artifact Fish": "Older than the sea. Smells like it.",
+	"Dark Puffer": "You can't see it. It's fine with that.", "Dark Tuna": "The one that got away got away from this.",
+}
+
+## what a fish that long is as long as
+static func size_like(cm: int) -> String:
+	for row in SIZE_LIKE:
+		if cm <= int(row[0]): return String(row[1])
+	return "a bus, and then some"
+
+## 0 none, 1 bronze, 2 silver, 3 gold: what your longest one of these is worth
+static func size_medal(f: String, cm: int) -> int:
+	if cm <= 0 or not FISH_CM.has(f): return 0
+	var r: Array = FISH_CM[f]
+	if cm > int(r[1]): return 3
+	return 2 if cm >= lerpf(r[0], r[1], SILVER_AT) else 1
+
+## "1.24 m", "38 cm"
+static func cm_text(cm: int) -> String:
+	return "%.2f m" % (cm / 100.0) if cm >= 100 else "%d cm" % cm
 
 # ---- the world (vf_world.gd): weather, what each fish likes, and hot spots on the water
 ## A spell of weather and what it does while it lasts. More fish and more chests are for your own casts (auto-fish too);
@@ -830,6 +908,9 @@ const FLEET_UPGRADE_ORDER := ["nets", "speed", "cooler", "sealegs"]
 const OFFLINE_RATE := 0.35
 const OFFLINE_HOURS := 4.0
 const OFFLINE_MIN := 120.0
+## Away this long and there's a parcel waiting by the boat (DERIVED): a cast's worth an hour, PARCEL_CASTS at most.
+const PARCEL_AWAY := 3.0 * 3600.0
+const PARCEL_CASTS := [3.0, 10.0]
 
 ## The daily reward (the bot's /daily, here from level DAILY_LEVEL) also pays a 7-day calendar: claim every
 ## day (within 48 hours, or the streak starts over) to move along it; day 7 is the big one, then it repeats.
@@ -1077,6 +1158,8 @@ const ACHIEVEMENTS := [
 	{"id": "bull_50", "name": "Sharpshooter", "desc": "Hit 50 bullseyes.", "stat": "bullseyes", "goal": 50, "pearls": 10},
 	{"id": "streak_5", "name": "On a Roll", "desc": "Hit 5 bullseyes in a row.", "stat": "best_streak", "goal": 5, "pearls": 10},
 	{"id": "orders_7", "name": "Regular Customer", "desc": "Fill 7 of the merchant's orders.", "stat": "orders", "goal": 7, "pearls": 10},
+	{"id": "giant_1", "name": "This Big!", "desc": "Catch a giant. No need to exaggerate this time.", "stat": "giants", "goal": 1, "pearls": 3, "joke": true},
+	{"id": "gold_10", "name": "Wall of Fame", "desc": "Gold medals for 10 kinds of fish: a giant of each.", "stat": "gold_medals", "goal": 10, "pearls": 15},
 	{"id": "wish_10", "name": "Starry-Eyed", "desc": "Wish on 10 falling stars. It was fish every time.", "stat": "wishes", "goal": 10, "pearls": 5, "joke": true},
 	{"id": "rainbow_5", "name": "Wet Gold", "desc": "Find the end of 5 rainbows.", "stat": "rainbows", "goal": 5, "pearls": 5, "joke": true},
 ]

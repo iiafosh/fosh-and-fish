@@ -272,6 +272,23 @@ def gold_coin():
     return [coin, ring, star]
 
 
+def medal(metal, dark, ribbon):
+    """for the longest fish of each kind (vf_sizes.gd): a fish on it, a ribbon above"""
+    disc = cyl(loc=(0, 0, -0.3), r=0.86, depth=0.2, verts=48, rot=(90, 0, 0), mat=toon(metal, spec=0.55, rim=0.35, emit=0.1))
+    rim = torus(loc=(0, -0.1, -0.3), R=0.72, r=0.05, rot=(90, 0, 0), mat=toon(dark))
+    body = sphere(loc=(0.08, -0.13, -0.3), scale=(0.36, 0.07, 0.2), mat=toon(dark))
+    tail = extrude_poly([(0.0, 0.0), (-0.3, 0.24), (-0.22, 0.0), (-0.3, -0.24)], 0.07, loc=(-0.2, -0.13, -0.3), mat=toon(dark))
+    tail.rotation_euler = (math.radians(90), 0, 0)
+    out = [disc, rim, body, tail]
+    for o in (rim, body, tail):
+        o["no_outline"] = True
+    for side in (1, -1):                                 # the ribbon: two tails that meet behind the medal
+        r = cube(loc=(side * 0.3, 0.1, 0.72), scale=(0.42, 0.1, 1.0), mat=toon(ribbon), bevel=0.02)
+        r.rotation_euler = (0, math.radians(side * 24), 0)
+        out.append(r)
+    return out
+
+
 def _derby_cup():
     import vf_hats as H                    # (the hat itself: a gold loving cup, the winning fish stuck in it)
     return H._derby_cup()
@@ -280,7 +297,11 @@ def _derby_cup():
 def do_ui(only):
     # derby_cup: for the Derby share card (vf_share.gd), render it with --size 512
     for name, build, rot in [("pearl", big_pearl, (70, 0, 16)), ("star", event_star, (84, 0, 12)),
-                             ("coin", gold_coin, (80, 0, 22)), ("derby_cup", _derby_cup, (68, 0, 24))]:
+                             ("coin", gold_coin, (80, 0, 22)), ("derby_cup", _derby_cup, (68, 0, 24)),
+                             ("medal_1", lambda: medal("#d98c4a", "#9a5524", "#4f8fd0"), (82, 0, 12)),
+                             ("medal_2", lambda: medal("#dfe7ee", "#8a9aa8", "#4f8fd0"), (82, 0, 12)),
+                             ("medal_3", lambda: medal("#ffd23f", "#d08a0c", "#d6453a"), (82, 0, 12)),
+                             ("parcel", lambda: gift_box("#e0a35c", "#e5533d"), (50, 0, 28))]:
         if only and name not in only:
             continue
         scene(rot=rot, light=(40, 10, 30))

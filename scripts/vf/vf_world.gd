@@ -83,6 +83,7 @@ func _layer(cb: Callable) -> Control:
 	var c := Control.new()
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	c.draw.connect(cb)
+	stage.sea_wide(c)
 	stage.root.add_child(c)
 	return c
 
@@ -186,7 +187,7 @@ func tick(delta: float) -> void:
 	var live: bool = VF.tutorial >= 99 and VF.level >= VFData.SPOT_LEVEL and not m.launcher_open()
 	_tick_weather(delta, live)
 	_note_world()
-	var busy: bool = not live or m.overlay.visible or m.minigame != null or m._phone_open() or (m.derby != null and m.derby.running)
+	var busy: bool = not live or m.overlay.visible or m.minigame != null or m._phone_open() or m.in_run()
 	_tick_spots(delta, busy)
 	_tick_secrets(delta, busy)
 	_show_veil()
@@ -351,15 +352,19 @@ func _pick_spot() -> String:
 ## (far: beyond the screen, worth a trip. An arrow at the screen's edge points there, vf_sail.gd)
 func spawn_spot(kind: String, at = null, far := false) -> void:
 	if at == null:
-		var v := _view(100.0, VFData.SPOT_R)          # (the whole ring in the clear, not just its middle)
+		var up: bool = m.upright()                    # (a narrow screen: its middle in the clear will do, or half of them find no room)
+		var v := _view(80.0 if up else 100.0, VFData.SPOT_R * (0.3 if up else 1.0))          # (the whole ring in the clear, not just its middle)
 		var shop: Rect2 = stage._shop_rect().grow(120.0)
 		at = stage._rand_point(func(q):
 			if not stage.open_water(q, 70.0) or shop.has_point(q) or not _clear_of_boats(q): return false
 			var d: float = q.distance_to(stage.boat_pos)
 			if far: return d > stage.MAX_CAST
-			return d > 240.0 and d < stage.MAX_CAST * 0.9 and _in_view(q, v), 1500, (stage.view.grow(700.0) if far else stage.view).intersection(stage.WORLD))
+			return d > (190.0 if up else 240.0) and d < stage.MAX_CAST * 0.9 and _in_view(q, v), 1500, (stage.view.grow(700.0) if far else stage.view).intersection(stage.WORLD))
 		if at == null: return
 	spots.append({"kind": kind, "pos": at, "t": 0.0, "life": VFData.SPOT_LIFE, "hits": int(VFData.SPOTS[kind].hits), "gone": -1.0})
+	if kind == "shadow":                       # one good fish: the very one you'll catch if you cast here
+		spots[-1]["fish"] = VF.shadow_fish()
+		spots[-1]["sp"] = stage._species_entry(spots[-1].fish)
 	if int(VF.stats.get("spots", 0)) == 0 and not stage.talking(): stage.say("Something's stirring out there. Cast right into the ring!", 4.0)
 
 ## one of the fish that live here (for a post about what just happened)
@@ -405,6 +410,7 @@ func cast_landed(outlaw := false) -> void:
 		var bull: bool = d <= VFData.SPOT_R * _bull()
 		bonus = (VFData.SPOTS[s.kind].bull if bull else VFData.SPOTS[s.kind].edge).duplicate()
 		bonus["kind"] = s.kind
+		if s.has("fish"): bonus["guest"] = s.fish
 		bonus["bull"] = bull
 		streak = streak + 1 if bull else 0
 		for key in ["fish", "quality", "coins"]:       # bullseyes in a row are worth more (not the chests)
@@ -428,6 +434,7 @@ func cast_landed(outlaw := false) -> void:
 func _spot_hit(bonus: Dictionary, p: Vector2) -> void:
 	var what := ""
 	if bonus.has("fish"): what = "+%d%% fish" % int(round(float(bonus.fish) * 100.0))
+	elif bonus.has("guest"): what = "%s%s" % ["" if bonus.guest.ends_with("Fish") else "an " if bonus.guest[0] in "AEIOU" else "a ", bonus.guest] if VF.discovered.has(bonus.guest) else "something new"
 	elif bonus.has("quality"): what = "rarer fish ×%s" % ("%.1f" % float(bonus.quality)).trim_suffix(".0")
 	elif VF.level >= 10: what = "chest chance ×%d" % int(bonus.get("chest", 1.0))
 	var head := ("BULLSEYE x%d!" % streak if streak >= 2 else "BULLSEYE!") if bonus.bull else "Hot spot!"
@@ -547,11 +554,12 @@ func _draw_water() -> void:
 				var ang: float = s.t * 0.9 + i * TAU / 5.0
 				var q: Vector2 = s.pos + Vector2(cos(ang), sin(ang) * SQUASH) * r * 0.6
 				stage._life_draw(c, sp[i % sp.size()], q, Vector2(-sin(ang), cos(ang) * SQUASH).angle(), u * 0.62, Color(1, 1, 1, 0.9 * a), i * 1.3)
-		elif s.kind == "shadow" and not sp.is_empty():         # one big shape, circling (pale on the darkest water)
+		elif s.kind == "shadow" and s.get("sp", {}).get("tex") != null:     # there it is, circling: in its own colours if you've met
 			var ang: float = s.t * 0.45
 			var q: Vector2 = s.pos + Vector2(cos(ang), sin(ang) * SQUASH) * r * 0.3
-			var shade := Color(3.0, 3.4, 4.0, 0.4 * a) if dark_water else Color(0.0, 0.02, 0.08, 0.55 * a)
-			stage._life_draw(c, sp[sp.size() - 1], q, Vector2(-sin(ang), cos(ang) * SQUASH).angle(), u * 2.6, shade)
+			var shade := Color(3.0, 3.4, 4.0, 0.4 * a) if dark_water else Color(0.0, 0.02, 0.08, 0.6 * a)
+			if VF.discovered.has(s.fish): shade = Color(1, 1, 1, 0.92 * a)
+			stage._life_draw(c, s.sp, q, Vector2(-sin(ang), cos(ang) * SQUASH).angle(), r * 1.7 * float(s.sp.unit_px) / float(s.sp.cell), shade)      # (as big as the ring, whatever it is)
 		elif s.kind == "gold":
 			for i in 6:
 				var tw := 0.5 + 0.5 * sin(s.t * 4.0 + i * 1.9)
