@@ -266,6 +266,7 @@ func _short() -> bool:
 	return size.y < 600.0
 
 func _panel_w() -> float:
+	if size.y > size.x: return clampf(size.x * 0.62, 340.0, 500.0)        # a phone held upright
 	return clampf(size.x * 0.42, 340.0, 440.0) if _short() else clampf(size.x * 0.36, 390.0, 500.0)
 
 func _panel_x() -> float:

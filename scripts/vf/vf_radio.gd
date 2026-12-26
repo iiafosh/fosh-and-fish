@@ -48,6 +48,9 @@ func build_hud() -> void:
 func _on_track(slug: String) -> void:
 	if _now != null: _now.text = _title_line(slug)
 	if pill == null or m.launcher_open() or listening: return
+	if m.upright():                    # (the pill would lie on the Fish Book button there)
+		m._toast(_title_line(slug), "quest")
+		return
 	_pill_title.text = _title_line(slug)
 	pill.visible = true
 	pill.modulate.a = 1.0
@@ -79,7 +82,9 @@ func panel_radio() -> void:
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 0)
 	v.add_child(m.lbl(now[0], 22, Color.WHITE))
-	v.add_child(m.lbl("%s  ·  %s" % [A.COMPOSER, now[1]], 13, Color(1, 1, 1, 0.72)))
+	var by: Label = m.lbl("%s  ·  %s" % [A.COMPOSER, now[1]], 13, Color(1, 1, 1, 0.72))
+	by.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(by)
 	h.add_child(v)
 	for b in [["caret-left", A.music_prev], ["pause" if A.music_is_playing() else "play", A.music_toggle_pause], ["caret-right", A.music_next]]:
 		var cb: Callable = b[1]

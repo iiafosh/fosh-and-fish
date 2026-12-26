@@ -168,6 +168,10 @@ func sign_in(mail: String, password: String) -> void:
 	_say(friendly_error(r), "error")
 
 ## Startup: sign in again with the saved refresh token (no password needed).
+## someone signed in on this device before (the session itself is still being restored at the start)
+func has_session() -> bool:
+	return _refresh_token != ""
+
 func restore_session() -> void:
 	if _refresh_token == "" or not configured(): return
 	if not _begin("restore"): return

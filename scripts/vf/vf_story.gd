@@ -225,7 +225,7 @@ func panel() -> void:
 	var frame := PanelContainer.new()
 	frame.add_theme_stylebox_override("panel", m.sbox(Color("#0b2930"), 14, 0, Color.TRANSPARENT, 0))
 	frame.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
-	frame.custom_minimum_size = Vector2(0, 180) if stack else Vector2(pw, roundf(pw * 2.0 / 3.0))
+	frame.custom_minimum_size = Vector2(0, minf(room.x * 0.6, 340.0) if m.upright() else 180.0) if stack else Vector2(pw, roundf(pw * 2.0 / 3.0))
 	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var pic := TextureRect.new()

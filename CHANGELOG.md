@@ -5,6 +5,9 @@
 ## Coming next
 
 - **Everything is easy to find.** Three big buttons, Shop, Map and Fish Book, are always in the corner. A new player sees only those, the Menu and the cast button; the rest arrives as you level up, with a word about what it is. The Shop went from ten tabs to eight, starts with three, and shows the rod in your hand and the next few you can save for. Its cards say what a rod does in plain words.
+- **Play it upright.** On a phone the game now works held upright as well as sideways, every screen of it. It used to ask you to turn the phone.
+- **Straight to the water.** A new player starts in the boat, with no title screen first; it's there from the second visit on.
+- **New things come one at a time.** The phone, hats, achievements, events, the Derby and Pearls arrive a little later and further apart, instead of three on the same level.
 - **A real sea.** Each world is four times as big. Sail south out of the bay and there are islands: a pirate camp, a crashed saucer, a sleeping volcano... three in each world. The camera follows your boat, and an arrow points back to the shop, or to a spot where the fish are biting.
 - **Better boats.** They pick up speed on a straight course, lean into their turns, leave a proper wake and glide to a stop. Every better boat is faster.
 - **Ducks follow you home.** Sail over a rubber duck and it swims along behind you. Bring them to the shop: the more at once, the more you get. The shopkeeper calls them staff now.

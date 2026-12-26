@@ -103,7 +103,6 @@ var _drag_cancel := false      # while sending the synthetic "pointer left" even
 var ui_k := 1.0                # interface scale (bigger on phones, see _update_ui_scale)
 var _sim_touch := false        # --touch: behave like a phone (captures on a desktop)
 var _sim_dp := 0.0             # --ui-dp=N: pretend the screen's short side is N dp (captures)
-var _portrait_note: CanvasLayer
 var launcher: Control          # the title screen (vf_launcher.gd) until the player presses Play
 var fun                        # vf_fun.gd: what's there to poke, what floats by, what the captain mutters
 var world                      # vf_world.gd: the weather, hot spots on the water, a rainbow's end, falling stars
@@ -179,11 +178,13 @@ func _ready() -> void:
 
 # ============================================================ title screen
 ## The title screen comes first (sign in, updates, Play) - except in captures and recordings,
-## unless --launcher asks for it. --no-launcher skips it.
+## unless --launcher asks for it. --no-launcher skips it. A brand-new player goes straight to the water (the loading
+## screen has just shown them the same painting); signing in is in the Menu.
 func _wants_launcher() -> bool:
 	var args := OS.get_cmdline_user_args()
 	if "--launcher" in args or "--tour" in args: return true
 	if "--no-launcher" in args: return false
+	if VF.tutorial == 0 and VF.level == 1 and VF.xp == 0 and not Backend.has_session(): return false
 	return not _capturing() and not Backend.RECORDING_FLAGS.any(func(f): return f in args)
 
 func _open_launcher() -> void:
@@ -498,11 +499,13 @@ func is_touch() -> bool:
 ## covers whatever size it gets, so the world is framed the same either way.
 func _update_ui_scale() -> void:
 	var k := (VFData.ui_scale_for(_short_side_dp()) if is_touch() else 1.0) * AudioManager.ui_size
+	var win := DisplayServer.window_get_size()
+	if is_touch() and win.y > win.x: k = minf(k * 1.6, 1280.0 / 500.0)       # upright: as big as sideways, and never under 500 wide
 	if not is_equal_approx(get_window().content_scale_factor, k):
 		get_window().content_scale_factor = k
 	ui_k = k
 	_layout_panel.call_deferred()
-	_check_portrait.call_deferred()
+	_layout_upright.call_deferred()
 	_hud_words.call_deferred()
 
 ## 1.1, phones: the top-right pills are just their icons and badges (with their words the top of the screen was busy)
@@ -564,46 +567,23 @@ func _layout_panel() -> void:
 		panel_box.offset_bottom = 330 if tall else 290
 		if sb: sb.set_content_margin_all(22)
 
-## Phones held upright: the game plays sideways, so say so instead of showing a squashed screen.
-func _check_portrait() -> void:
-	var vs := get_viewport_rect().size
-	var upright := is_touch() and vs.y > vs.x * 1.05
-	if upright and _portrait_note == null:
-		_portrait_note = CanvasLayer.new()
-		_portrait_note.layer = 120
-		var cover := ColorRect.new()
-		cover.color = Color("#123c46")
-		cover.set_anchors_preset(Control.PRESET_FULL_RECT)
-		cover.mouse_filter = Control.MOUSE_FILTER_STOP
-		cover.theme = theme                       # a CanvasLayer doesn't inherit the game's font
-		_portrait_note.add_child(cover)
-		var v := VBoxContainer.new()
-		v.set_anchors_preset(Control.PRESET_FULL_RECT)
-		v.alignment = BoxContainer.ALIGNMENT_CENTER
-		v.add_theme_constant_override("separation", 22)
-		cover.add_child(v)
-		var phone := TextureRect.new()
-		phone.texture = ph("device-mobile")
-		phone.custom_minimum_size = Vector2(150, 150)
-		phone.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		phone.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		phone.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		phone.pivot_offset = Vector2(75, 75)
-		phone.modulate = Color("#ffd86b")
-		v.add_child(phone)
-		var tw := phone.create_tween().set_loops()
-		tw.tween_property(phone, "rotation", -PI / 2, 0.7).set_trans(Tween.TRANS_BACK).set_delay(0.5)
-		tw.tween_property(phone, "rotation", 0.0, 0.5).set_delay(0.9)
-		var t := lbl("Turn your phone sideways", 54, Color.WHITE)
-		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.add_child(t)
-		var s := lbl("fosh&fish plays in landscape", 32, Color(1, 1, 1, 0.75))
-		s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		v.add_child(s)
-		add_child(_portrait_note)
-	if _portrait_note:
-		_portrait_note.visible = upright
+## A phone held upright (most people hold it like that): the bottom row goes in two storeys, Sell above the big buttons,
+## messages above that, and the catch card under the goal instead of beside it.
+func upright() -> bool:
+	return is_touch() and get_viewport_rect().size.y > get_viewport_rect().size.x
+
+func _layout_upright() -> void:
+	var up := upright()
+	# (at the left over the big buttons: in the middle it would lie under the small pills beside the cast button)
+	sell_btn.grow_horizontal = Control.GROW_DIRECTION_END if up else Control.GROW_DIRECTION_BOTH
+	sell_btn.anchor_left = 0.0 if up else 0.5
+	sell_btn.anchor_right = sell_btn.anchor_left
+	sell_btn.offset_left = 14 if up else 0
+	sell_btn.offset_right = sell_btn.offset_left
+	sell_btn.offset_bottom = -140 if up else -16
+	sell_btn.offset_top = sell_btn.offset_bottom
+	toast_box.offset_bottom = -198 if up else -78
+	card.offset_top = 134 if up else 62
 
 func pill_box(light: bool, pad_h := 12, pad_v := 6) -> StyleBoxFlat:
 	if skin.on(): return skin.pill_box(light, pad_h, pad_v)
@@ -1365,7 +1345,7 @@ func _on_level_up(new_level: int, reward: int) -> void:
 	if not is_instance_valid(p): return
 	var vs := size                             # (the game's own area: with the phone docked that's not the whole window)
 	p.pivot_offset = p.size * 0.5
-	p.position = Vector2((vs.x - p.size.x) * 0.5, vs.y * 0.2)
+	p.position = Vector2((vs.x - p.size.x) * 0.5, vs.y * (0.3 if upright() else 0.2))       # (upright: under the catch card)
 	p.scale = Vector2(0.6, 0.6)
 	var tw := p.create_tween()
 	tw.tween_property(p, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -1397,7 +1377,7 @@ func _toast(text: String, kind: String) -> void:
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	toast_box.add_child(p)
-	var room := size.x - 2.0 * ((doors["inventory"] as Control).get_global_rect().end.x - global_position.x + 28.0)      # (between the buttons: a long one wraps)
+	var room := minf(440.0, size.x - 40.0) if upright() else size.x - 2.0 * ((doors["inventory"] as Control).get_global_rect().end.x - global_position.x + 28.0)      # (between the buttons: a long one wraps)
 	if tl.get_minimum_size().x > room:
 		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		tl.custom_minimum_size.x = room
@@ -1669,17 +1649,18 @@ func _panel_home(kind: String, tab: String) -> Array:
 
 ## Places turn up one at a time, so a newcomer has a handful of things to look at and not thirty. (Only hidden from the
 ## Menu, the top row and the Shop's tabs: a link, a goal or a key still opens them.) -> [level, news title, news text]
+## Levels go by fast at first (level 7 takes about 3 minutes, 10 about 7), so they leave a minute or two between new things.
 const UNLOCKS := {
 	"quests": [3, "", ""],                    # (vf_idle_ui.gd has the news for this one, and for Fleet)
-	"phone": [4, "Your phone buzzed!", "It's FishTok. It's always FishTok. Tap Phone, top right"],
+	"phone": [7, "Your phone buzzed!", "It's FishTok. It's always FishTok. Tap Phone, top right"],
 	"Fleet": [5, "", ""],
-	"achievements": [6, "Achievements!", "Goals, jokes and a few Pearls: they're in the Menu"],
-	"Hats": [7, "Hats!", "The Shop sells hats now. They do nothing. You need one"],
+	"achievements": [9, "Achievements!", "Goals, jokes and a few Pearls: they're in the Menu"],
+	"Hats": [11, "Hats!", "The Shop sells hats now. They do nothing. You need one"],
 	"Upgrades": [10, "", ""],
 	"Boosts": [10, "", ""],
-	"events": [10, "Events!", "Something odd happens every 10 minutes of fishing: see the Menu"],
-	"derby": [12, "The Fishing Derby!", "3 minutes, same rules for everyone. It's in the Menu"],
-	"Pearls": [15, "", ""],
+	"events": [12, "Events!", "Something odd happens every 10 minutes of fishing: see the Menu"],
+	"derby": [14, "The Fishing Derby!", "3 minutes, same rules for everyone. It's in the Menu"],
+	"Pearls": [16, "", ""],
 	"charms": [20, "Charms!", "Good chests have charms in them now: see the Menu"],
 	"pets": [25, "", ""],
 	"prestige": [30, "Prestige", "One day you can start over, stronger. The Menu says how"],
@@ -1853,11 +1834,13 @@ func _act(text: String, color: Color, cb: Callable, enabled := true) -> Button:
 
 func _grid(cols := 2) -> GridContainer:
 	var g := GridContainer.new()
+	var was := cols
 	# a narrow game area (a small phone, or beside the docked FishTok phone) has room for fewer columns, or the panel
 	# would be wider than the room and slide under the phone
 	if cols >= 4 and size.x < 900.0: cols -= 1
 	if cols >= 4 and size.x < 700.0: cols -= 1
-	if cols == 2 and size.x < 940.0: cols = 1          # (two cards side by side need up to about 940: the Pearls tab's packs)
+	if cols == 3 and was <= 4 and size.x < 640.0: cols = 2          # (a phone held upright)
+	if cols == 2 and size.x < 940.0 and was <= 2: cols = 1          # (two cards side by side need up to about 940: the Pearls tab's packs)
 	g.columns = cols
 	g.add_theme_constant_override("h_separation", 8)
 	g.add_theme_constant_override("v_separation", 8)
@@ -2098,13 +2081,15 @@ func _panel_biomes() -> void:
 		h.add_theme_constant_override("separation", 12)
 		p.add_child(h)
 		var thumb := icon(icon_for("biome", b), 0)
-		thumb.custom_minimum_size = Vector2(200, 112)
+		thumb.custom_minimum_size = Vector2(112 if upright() else 200, 112)
 		thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		h.add_child(thumb)
 		var v := VBoxContainer.new()
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v.add_child(lbl("%s  •  Level %d" % [b, d.level], 18, d.accent.darkened(0.3)))
-		v.add_child(lbl("The most fish a cast" if d.catch_rate >= 1.0 else "Fewer fish a cast, worth much more  ·  %s s longer wait" % str(d.cd_add).trim_suffix(".0"), 13, C_MUTED))
+		var about := lbl("The most fish a cast" if d.catch_rate >= 1.0 else "Fewer fish a cast, worth much more  ·  %s s longer wait" % str(d.cd_add).trim_suffix(".0"), 13, C_MUTED)
+		about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(about)
 		var fr := HBoxContainer.new()
 		for f in d.fish:
 			var fi := icon(icon_for("fish", f), 36)
@@ -2733,7 +2718,7 @@ func _check_capture() -> void:
 	for p in shots:
 		_open_panel(p[0], p[1])
 		await get_tree().create_timer(0.4).timeout
-		if docked_run:
+		if docked_run or upright():
 			var pbx: Rect2 = panel_box.get_global_rect()
 			var fits: bool = pbx.end.x <= size.x + 1.0 and pbx.position.x >= -1.0
 			print("DOCKPANEL %s %s/%s (%d..%d of %d)" % ["PASS" if fits else "FAIL", p[0], p[1], int(pbx.position.x), int(pbx.end.x), int(size.x)])
@@ -3247,7 +3232,9 @@ func _setting_row(title: String, sub: String, on: bool, on_key: String, vol: flo
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(lbl(title, 18))
-	v.add_child(lbl(sub, 13, C_MUTED))
+	var sl_sub := lbl(sub, 13, C_MUTED)
+	sl_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(sl_sub)
 	h.add_child(v)
 	if vol >= 0.0:
 		var sl := HSlider.new()
@@ -3255,7 +3242,7 @@ func _setting_row(title: String, sub: String, on: bool, on_key: String, vol: flo
 		sl.max_value = 1.0
 		sl.step = 0.05
 		sl.value = vol
-		sl.custom_minimum_size = Vector2(220, 28)
+		sl.custom_minimum_size = Vector2(130 if upright() else 220, 28)
 		sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		sl.editable = on
 		sl.add_theme_stylebox_override("slider", sbox(Color("#e4d6bb"), 6, 0, Color.TRANSPARENT, 4))
@@ -3324,7 +3311,7 @@ func _panel_settings() -> void:
 	uh.add_child(uv)
 	for o in [[0.85, "Smaller"], [1.0, "Normal"], [1.15, "Bigger"]]:
 		var on := is_equal_approx(A.ui_size, o[0])
-		var b := btn(o[1], C_TEAL if on else C_NEUTRAL, 15, 96)
+		var b := btn(o[1], C_TEAL if on else C_NEUTRAL, 15, 76 if upright() else 96)
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var size_k: float = o[0]
 		b.pressed.connect(func():
@@ -3397,7 +3384,11 @@ func _next_banner() -> void:
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(lbl(b[0], 24, b[3].darkened(0.15)))
-	v.add_child(lbl(b[1], 15, C_TEXT))
+	var more := lbl(b[1], 15, C_TEXT)
+	if upright():
+		more.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		more.custom_minimum_size.x = size.x - 170.0
+	v.add_child(more)
 	h.add_child(v)
 	p.add_child(h)
 	fx_layer.add_child(p)
@@ -3407,6 +3398,7 @@ func _next_banner() -> void:
 	AudioManager.play_success()
 	var tw := p.create_tween()
 	var below_goal: float = goal_box.get_global_rect().end.y + 8.0 if compact() else 0.0    # (phones: it's wide enough to be in the way)
+	if upright(): below_goal = hud_col.global_position.y + hud_col.get_combined_minimum_size().y + 8.0      # (and wide enough to reach the weather)
 	var y := maxf(112.0, below_goal)
 	var said: Rect2 = stage.say_rect()                     # the captain's line (a find's, say): the banner goes round it
 	if said.has_area() and Rect2(Vector2((vw - p.size.x) * 0.5, y), p.size).grow(6.0).intersects(said):
@@ -3462,7 +3454,7 @@ func _coach_next(step: int) -> void:
 	_coach_show()
 	if step == 99: story.offer("River")           # the tutorial is over: the first page of the story
 	if step == 4:
-		while _banner_busy: await get_tree().process_frame      # (the bubble waits for them: its 7 s start after)
+		while _banner_busy or (upright() and card.visible and card.modulate.a > 0.1): await get_tree().process_frame      # (the bubble waits for them: its 7 s start after)
 		await get_tree().create_timer(7.0).timeout
 		if VF.tutorial == 4: _coach_next(99)
 
@@ -3482,7 +3474,7 @@ func _coach_show() -> void:
 func _coach_target() -> Vector2:
 	if _coach_round():                         # the window of water with the net in it
 		var mg = minigame
-		return mg.card.get_global_transform() * (mg.COL.position + Vector2(0.0, mg.COL.size.y * 0.5))
+		return mg.card.get_global_transform() * (mg.COL.position + mg.COL.size * (Vector2(0.5, 1.0) if upright() else Vector2(0.0, 0.5)))
 	match VF.tutorial:
 		0: return stage.bobber_screen()
 		1: return sell_btn.get_global_rect().get_center() + Vector2(0, -sell_btn.size.y * 0.5)
@@ -3499,7 +3491,8 @@ func _process_coach(delta: float) -> void:
 		_coach_show()
 	if not first and not COACH_TEXT.has(VF.tutorial): return
 	# (with the line in the air, a round on, a question open or a banner where the bubble goes, the tutorial's steps wait)
-	var busy: bool = minigame != null or _reel_card != null or Time.get_ticks_msec() < _reel_wait_until or (_banner_busy and VF.tutorial in [2, 4])
+	var busy: bool = minigame != null or _reel_card != null or Time.get_ticks_msec() < _reel_wait_until or (_banner_busy and VF.tutorial in [2, 4]) \
+		or (VF.tutorial == 4 and upright() and card.visible and card.modulate.a > 0.1)      # (upright, the catch card is where this bubble goes)
 	_coach.visible = first or ((not overlay.visible or VF.tutorial == 3) and not launcher_open() and not busy and not _phone_open())    # (not over the full-screen phone)
 	if not _coach.visible: return
 	_coach_t += delta
@@ -3510,6 +3503,7 @@ func _process_coach(delta: float) -> void:
 	var bp := tgt + (Vector2(-bs.x * 0.5, 46) if below else Vector2(-bs.x * 0.5, -bs.y - 58))
 	if VF.tutorial == 3: bp = Vector2((vs.x - bs.x) * 0.5, vs.y if skin.on() else 8.0)        # over the foot of the shop panel (its top has the wooden sign)
 	if first: bp = tgt - Vector2(bs.x + 54.0, bs.y * 0.5)            # beside the card, its arrow on the net
+	if first and upright(): bp = tgt + Vector2(-bs.x * 0.5, 46)      # (no room beside it: under it)
 	bp.x = clampf(bp.x, 12, vs.x - bs.x - 12)
 	bp.y = clampf(bp.y, 12, vs.y - bs.y - 12)
 	_coach_bubble.position = bp
@@ -3521,7 +3515,7 @@ func _draw_coach() -> void:
 	var tgt := _coach_target()
 	var bob := sin(_coach_t * 5.0) * 7.0
 	# the arrow points down at the target, up if the bubble is below it, sideways at the net in the first round
-	var d := Vector2.RIGHT if first else (Vector2.UP if VF.tutorial == 4 else Vector2.DOWN)
+	var d := (Vector2.UP if upright() else Vector2.RIGHT) if first else (Vector2.UP if VF.tutorial == 4 else Vector2.DOWN)
 	var tip := tgt - d * (12.0 + bob)
 	var base := tip - d * 34.0
 	var side := d.orthogonal() * 20.0
@@ -3556,7 +3550,7 @@ func _ask_reel() -> void:
 	_reel_card.add_child(center)
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", sbox(Color("#0b3a44", 0.97), 26, 3, Color("#ffd75e"), 26, 24))
-	p.custom_minimum_size.x = 560
+	p.custom_minimum_size.x = minf(560.0, size.x - 32.0)
 	center.add_child(p)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
@@ -3572,11 +3566,11 @@ func _ask_reel() -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 12)
-	var keep := btn("Keep reeling (+%d%% fish)" % pct, C_GOOD, 18, 280)
+	var keep := btn("Keep reeling (+%d%% fish)" % pct, C_GOOD, 18, 240 if upright() else 280)
 	keep.custom_minimum_size.y = 48
 	keep.pressed.connect(func(): _reel_choice("reel"))
 	row.add_child(keep)
-	var calm := btn("Just relax", C_NEUTRAL, 18, 170)
+	var calm := btn("Just relax", C_NEUTRAL, 18, 130 if upright() else 170)
 	calm.custom_minimum_size.y = 48
 	calm.pressed.connect(func(): _reel_choice("relax"))
 	row.add_child(calm)

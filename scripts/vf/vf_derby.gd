@@ -165,6 +165,7 @@ func _update_hud() -> void:
 	_hud_score.text = "%s pts%s" % [VF.commas(score), ("   x%d" % combo) if combo >= 2 else ""]
 	_hud.reset_size()
 	_hud.position = Vector2((m.size.x - _hud.size.x) * 0.5, 2.0 if m.compact() else 10.0)
+	if m.upright(): _hud.position = Vector2(m.size.x - _hud.size.x - 14.0, 134.0)      # (the money and the buttons fill the top there)
 
 func _show_big(text: String) -> void:
 	if _big == null or not is_instance_valid(_big): return
@@ -216,8 +217,8 @@ func panel() -> void:
 		row.add_child(sh)
 	var mine: Label = m.lbl("Your best this week: %s points%s" % [VF.commas(best), "" if signed_in else "  (on this device)"], 15, C_TEXT)
 	mine.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(mine)
 	m.panel_body.add_child(row)
+	(m.panel_body if m.upright() else row).add_child(mine)          # (upright there's no room beside the button)
 	if not signed_in:
 		var n: Label = m.lbl("Sign in (Menu -> Account) to race everyone on the weekly board. You can play and keep your best here without it.", 13, Color("#7c3aed"))
 		n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

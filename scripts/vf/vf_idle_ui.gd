@@ -167,7 +167,7 @@ func _open_back() -> void:
 	back_card.add_child(center)
 	_back_panel = PanelContainer.new()
 	_back_panel.add_theme_stylebox_override("panel", m.sbox(Color("#0b3a44", 0.97), 26, 3, C_SUN, 26, 24))
-	_back_panel.custom_minimum_size.x = 600
+	_back_panel.custom_minimum_size.x = minf(600.0, m.size.x - 32.0)
 	center.add_child(_back_panel)
 	m.add_child(back_card)                                  # over everything: it's the first thing you see
 	_fill_back()
@@ -198,7 +198,10 @@ func _fill_back() -> void:
 	var fished := float(o.secs)
 	var sub := "You were away %s" % dur(away)
 	if fished < away - 60.0: sub += "  ·  your crews filled the cooler in %s" % dur(fished)
-	tv.add_child(m.lbl(sub, 15, Color(1, 1, 1, 0.75)))
+	var away_lbl: Label = m.lbl(sub, 15, Color(1, 1, 1, 0.75))
+	away_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.add_child(away_lbl)
 	top.add_child(tv)
 	v.add_child(top)
 	v.add_child(m.lbl("Your %d crew%s caught" % [VF.crews, "" if VF.crews == 1 else "s"], 16, Color(1, 1, 1, 0.85)))
@@ -211,7 +214,7 @@ func _fill_back() -> void:
 	names.sort_custom(func(a, b): return int(o.fish[a]) * VFData.FISH[a].price > int(o.fish[b]) * VFData.FISH[b].price)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
-	for f in names.slice(0, 5):
+	for f in names.slice(0, 4 if m.upright() else 5):
 		var cell := HBoxContainer.new()
 		cell.add_theme_constant_override("separation", 2)
 		cell.add_child(m.icon(m.icon_for("fish", f), 40))
@@ -456,7 +459,8 @@ func _claim() -> void:
 
 
 func _daily_spin() -> void:
-	var h := HBoxContainer.new()
+	var h := BoxContainer.new()
+	h.vertical = m.upright()
 	h.add_theme_constant_override("separation", 28)
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	_wheel = Control.new()
@@ -498,6 +502,8 @@ func _daily_spin() -> void:
 		odds.add_child(c)
 	v.add_child(m.lbl("The odds", 13, C_MUTED))
 	v.add_child(odds)
+	v.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_wheel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	h.add_child(v)
 	m.panel_body.add_child(h)
 
