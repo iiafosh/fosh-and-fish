@@ -11,9 +11,9 @@
 - **The catch goes somewhere.** The fish hop off the deck into the Sell button, each with its own pop, and the price counts up.
 - **Company.** Sail at full speed and dolphins (or whoever lives there) jump along beside you. They think it's a race.
 - **A parcel when you've been away.** After a few hours there's one floating near the boat, with a little money and a note from whoever looked after the place.
-- **The sea is full to its edges.** Out past the islands the fish, the gulls and the splashes weren't drawn, and on a phone held upright neither were the rings on the water. They are now, and on an upright phone rings turn up as often as they should.
+- **The sea is full to its edges.** Out past the islands the fish, the gulls and the splashes weren't drawn, and on a phone held upright neither were the rings on the water. They are now, and on an upright phone rings turn up as often as they should. The cast button no longer throws the float off the side of an upright phone, either.
 - **Everything is easy to find.** Three big buttons, Shop, Map and Fish Book, are always in the corner. A new player sees only those, the Menu and the cast button; the rest arrives as you level up, with a word about what it is. The Shop went from ten tabs to eight, starts with three, and shows the rod in your hand and the next few you can save for. Its cards say what a rod does in plain words.
-- **Play it upright.** On a phone the game now works held upright as well as sideways, every screen of it. It used to ask you to turn the phone.
+- **Play it upright.** On a phone the game now works held upright as well as sideways, every screen of it. It used to ask you to turn the phone. You can turn it whenever you like, even with a fish on the line.
 - **Straight to the water.** A new player starts in the boat, with no title screen first; it's there from the second visit on.
 - **New things come one at a time.** The phone, hats, achievements, events, the Derby and Pearls arrive a little later and further apart, instead of three on the same level.
 - **A real sea.** Each world is four times as big. Sail south out of the bay and there are islands: a pirate camp, a crashed saucer, a sleeping volcano... three in each world. The camera follows your boat, and an arrow points back to the shop, or to a spot where the fish are biting.

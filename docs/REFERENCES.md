@@ -19,7 +19,8 @@ so "what it does" is what the linked page says. Virtual Fisher, the game ours fo
 | Your first chest and first giant always come early | Vampire Survivors |
 
 **Bugs found on the way:** past the islands the fish, gulls and splashes weren't drawn. On a phone held upright the rings on
-the water weren't drawn either, and about half of them never turned up at all. All three are fixed.
+the water weren't drawn either, and about half of them never turned up at all. The cast button
+threw the float off the side of an upright phone. All four are fixed.
 
 **Not built, on purpose:** a guest fish each week, a button to sell copies, sailing to a tap on the map, loading the far worlds
 after the start. Each is fine alone. Together they make the game bigger, and it needs players more than it needs size.

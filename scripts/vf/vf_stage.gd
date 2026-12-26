@@ -295,6 +295,11 @@ func _tex(path: String) -> Texture2D:
 func _fit() -> void:
 	_root_scale = maxf(size.x / SCENE.x, size.y / SCENE.y)
 	_frame_root()
+	if _scene.is_empty() or _mask == null: return
+	cam = _cam_in_world(_cam_for(boat_pos))               # (a phone turned while you play: the boat and the float stay in the picture)
+	_frame_root()
+	update_home()
+	if _cast_t < 0.0 and not view.has_point(_bobber): _bobber = _bobber_home
 
 ## where the world sits in the window (it pushes in and shakes for a moment after a big catch)
 func _frame_root() -> void:
@@ -690,6 +695,8 @@ func set_biome(name: String) -> void:
 	_spawn_life()
 	_set_ambient(name)
 	_place_boat()
+	update_home()
+	_bobber = _bobber_home
 	_place_merchant()
 	_place_fleet()
 	scene_changed.emit()
@@ -1404,7 +1411,8 @@ func cast(done: Callable) -> void:
 	if aim != Vector2.INF:
 		_cast_to = aim + Vector2(randf_range(-6, 6), randf_range(-4, 4))    # right where you tapped
 	else:
-		_cast_to = _bobber_home + Vector2(randf_range(-90, 90), randf_range(-50, 50))
+		var v := view.grow(-40.0)
+		_cast_to = (_bobber_home + Vector2(randf_range(-90, 90), randf_range(-50, 50))).clamp(v.position, v.end)
 	if not open_water(_cast_to): _cast_to = aim if aim != Vector2.INF else _bobber_home
 	_cast_done = done
 	cast_started.emit()
@@ -2036,7 +2044,7 @@ func _resident_spot(ashore: bool) -> Variant:
 	var hud := _hud_rects(edge)
 	var clear := Rect2(global_position, size).grow(-edge)
 	var shop := _shop_rect().grow(FIND_SHOP_GAP)
-	for far in [FIND_REACH + 150.0, FIND_REACH + 30.0, 0.0]:
+	for far in [FIND_REACH + 150.0, FIND_REACH + 30.0, SCOOP_R + 60.0]:       # (never so close that the boat has it before you've seen it)
 		var spot = _rand_point(func(q):
 			if not (_on_beach(q) if ashore else _open_water(q)) or shop.has_point(q) or q.distance_to(boat_pos) < far: return false
 			var at := to_screen(q)
@@ -2300,15 +2308,19 @@ func _test_tap(p: Vector2) -> void:
 	await get_tree().process_frame
 
 ## the resting spot for casts when the player hasn't aimed: open water ahead of the boat
-## (the authored bobber offset, mirrored when the boat faces left), else the nearest open water
+## (the authored bobber offset, mirrored when the boat faces left), else the nearest open water. On the screen and off the
+## deck if there's such a place: an upright phone sees half as far to the side, so there it's nearer, or in front of the boat.
 func update_home() -> void:
 	var from := boat_pos
-	for base in [from + Vector2(_home_ofs.x * facing, _home_ofs.y), from + Vector2(_home_ofs.x * facing, -_home_ofs.y),
-			from + Vector2(-_home_ofs.x * facing, _home_ofs.y), from + Vector2(-_home_ofs.x * facing, -_home_ofs.y)]:
-		var p := _open_near(base, from)
-		if p != Vector2.INF:
-			_bobber_home = p
-			return
+	var v := view.grow(-50.0)
+	var o := Vector2(minf(_home_ofs.x, v.end.x - 1.0 - from.x if facing > 0.0 else from.x - v.position.x), _home_ofs.y)
+	for fits in [true, false]:
+		for base in [from + Vector2(o.x * facing, o.y), from + Vector2(o.x * facing, -o.y), from + Vector2(110.0 * facing, 200.0),
+				from + Vector2(-_home_ofs.x * facing, o.y), from + Vector2(-_home_ofs.x * facing, -o.y)]:
+			var p := _open_near(base, from)
+			if p != Vector2.INF and (not fits or (v.has_point(p) and not _over_hull(p, 60.0))):
+				_bobber_home = p
+				return
 
 func _open_near(base: Vector2, from: Vector2) -> Vector2:
 	if open_water(base) and from.distance_to(base) <= MAX_CAST: return base

@@ -276,11 +276,7 @@ func _ready() -> void:
 	card.pivot_offset = card.size * 0.5
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(card)
-	var vs: Vector2 = (main as Control).size if main is Control else get_viewport_rect().size       # (the game's own area: beside a docked phone it's narrower than the window)
-	# the card plus its banner above and the result pill below is ~CH + 90 tall: shrink it on short (phone) screens
-	_fit = minf(1.0, minf((vs.y - 12.0) / (CH + 90.0), (vs.x - 16.0) / CW))
-	_card_base = ((vs - card.size) * 0.5 + Vector2(0, 12) * _fit).round()
-	card.position = _card_base
+	_place_card()
 	if main and main.stage: _stage_base = main.stage.position
 	board = _layer(card, Rect2(Vector2.ZERO, card.size), _draw_board)
 	column = _layer(card, COL, _draw_column)
@@ -299,6 +295,10 @@ func _ready() -> void:
 	var tw := card.create_tween()
 	tw.tween_property(card, "scale", Vector2.ONE * _fit, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(card, "modulate:a", 1.0, 0.14)
+	resized.connect(func():                          # (the phone was turned halfway through a fish)
+		if tw.is_valid(): tw.custom_step(1.0)
+		_place_card()
+		card.scale = Vector2.ONE * _fit)
 	_fish_out = -220.0
 	create_tween().tween_property(self, "_fish_out", 0.0, 0.38).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_show_emote("exclamation")
@@ -311,6 +311,13 @@ func _ready() -> void:
 	if rival != "": AudioManager.play_fun("sting", -6.0)
 	VFHaptics.buzz("gerald" if rival != "" else "bite")
 	AudioManager.play_sfx("splash", -4.0, 1.15)
+
+func _place_card() -> void:
+	var vs: Vector2 = (main as Control).size if main is Control else get_viewport_rect().size       # (the game's own area: beside a docked phone it's narrower than the window)
+	# the card plus its banner above and the result pill below is ~CH + 90 tall: shrink it on short (phone) screens
+	_fit = minf(1.0, minf((vs.y - 12.0) / (CH + 90.0), (vs.x - 16.0) / CW))
+	_card_base = ((vs - card.size) * 0.5 + Vector2(0, 12) * _fit).round()
+	card.position = _card_base
 
 func _layer(parent: Control, r: Rect2, cb: Callable) -> Control:
 	var c := Control.new()

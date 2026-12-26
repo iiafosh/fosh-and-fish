@@ -44,6 +44,7 @@ func start() -> void:
 
 func tick(delta: float) -> void:
 	if _link != 0: _check_link()
+	if running and is_instance_valid(_hud): _place_hud()        # (the phone may be turned)
 	if not running or (_mg != null and is_instance_valid(_mg)): return
 	_gap -= delta
 	if _gap > 0.0: return
@@ -86,6 +87,9 @@ func _show_hud() -> void:
 	_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud.add_child(_strip(30))
 	_layer.add_child(_hud)
+	_place_hud()
+
+func _place_hud() -> void:
 	_hud.reset_size()
 	_hud.position = Vector2((m.size.x - _hud.size.x) * 0.5, 2.0 if m.compact() else 10.0)
 	if m.upright(): _hud.position = Vector2(m.size.x - _hud.size.x - 14.0, 134.0)

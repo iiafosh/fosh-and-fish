@@ -298,6 +298,9 @@ func alive_test(dir: String) -> void:
 				m.world.spots.clear()
 				m.world.spawn_spot("school")
 				room += m.world.spots.size()
+			var seen: bool = m.stage.view.grow(-20.0).has_point(m.stage._bobber_home) and m.stage.open_water(m.stage._bobber_home) and m.stage.view.has_point(m.stage._bobber)
+			check.call(seen, "%s, %s: the float rests on the screen, at %s" % [b, VF.current_boat(), m.stage.to_screen(m.stage._bobber_home).round()])
+			if boats > 1: await m._shot(dir + "/alive_0_%s.png" % VFData.slug(b))
 			check.call(room >= 11, "%s, %s: room for a hot spot %d times of 12" % [b, VF.current_boat(), room])
 	m.world.spots.clear()
 	VF.biome = "Ocean"
@@ -339,6 +342,11 @@ func alive_test(dir: String) -> void:
 	await m._shot(dir + "/alive_4_parcel.png")
 	var parcels: Array = m.stage._floaters.filter(func(q): return q.kind == "parcel")
 	check.call(parcels.size() == 1, "a parcel is waiting")
+	var near := 0
+	for _i in 40:
+		var q = m.stage._resident_spot(false)
+		if q == null or m.stage.boat_pos.distance_to(q) < m.stage.SCOOP_R + 50.0: near += 1
+	check.call(near == 0, "there's always a place for it, and never under the boat (%d of 40 weren't)" % near)
 	var m0: int = VF.money
 	if not parcels.is_empty(): m.stage.poke(m.stage.to_screen(parcels[0].pos))
 	await m._wait(1.0)
@@ -365,6 +373,19 @@ func alive_test(dir: String) -> void:
 			t += 0.3
 	m.sail._key(KEY_D, false)
 	check.call(most > 0 and m.stage._raced, "company at full speed (%d in the air at once); he says '%s'" % [most, m.stage._say_text])
+	# the phone is turned in the middle of a fish, and back
+	VF.five = {"day": 0, "res": [], "days": 0}
+	m.five.start()
+	await m._wait(1.6)
+	var win: Vector2i = m.get_window().size
+	for turn in [Vector2i(win.y, win.x), win]:
+		m.get_window().size = turn
+		await m._wait(0.6)
+		var all := Rect2(Vector2.ZERO, m.size).grow(1.0)
+		var card: Control = m.minigame.card if m.minigame != null else null
+		var ok: bool = card != null and all.encloses(card.get_global_rect()) and all.encloses(m.five._hud.get_global_rect()) and m.stage.view.has_point(m.stage._bobber)
+		check.call(ok, "turned to %dx%d in the middle of a fish: the card, the squares and the float are on the screen" % [turn.x, turn.y])
+		await m._shot(dir + "/alive_7_turned_%d.png" % turn.x)
 	print("ALIVE done")
 
 ## godot --path . --resolution 1280x720 -- --capture=DIR --gerald-test : the whole chase, from the first meeting to the end of
