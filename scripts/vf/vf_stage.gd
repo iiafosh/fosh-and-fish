@@ -7,7 +7,11 @@ signal merchant_clicked
 ## and the captain sits on the boat's deck holding the line (gets up to cheer, idles with
 ## little gags in between). The shop is part of each backdrop; the shopkeeper stands on its deck.
 
-const SCENE := Vector2(1920, 1080)
+const SCENE := Vector2(1920, 1080)          # the bay in the picture
+## The sea is bigger than that: the coast goes on past the picture's sides (the shaders mirror it), and south of it lies open
+## water with islands. Everything is in scene px; the camera follows the boat (_tick_camera).
+const WORLD := Rect2(-680, 0, 2920, 2760)
+const ISLES := [["a", Vector2(430, 1890)], ["b", Vector2(1610, 1560)], ["b", Vector2(1540, 2440)]]    # (every other biome has them the other way round)
 const ATMOS := {"River": [1.0, 0.16], "Ocean": [1.0, 0.16], "Sky": [1.0, 0.09], "Volcanic": [1.5, 0.24],   # biome: water light, cloud shadows
 	"Space": [0.8, 0.0], "Alien": [1.0, 0.0], "Abyss": [0.7, 0.0]}
 const ART := "res://assets/vf/"
@@ -85,8 +89,17 @@ var _flashes: Array = []          # foam on the water where a fish came out
 var _drop_col := Color.WHITE
 var _shake := 0.0                 # the whole stage, after a big one
 var _root_scale := 1.0
+var cam := SCENE * 0.5            # what's in the middle of the screen, in scene px
+var view := Rect2(Vector2.ZERO, SCENE)     # the part of the world on the screen
+var _zoom := 1.0
+var isles: Array = []             # [{rect, mid, flip, mask, top}]
+var isle_layer: Control           # the islands
+var isle_tops: Control            # what stands on them, over a boat that sails behind
 var _last_big_show := -100.0
 var _leap_wait := 6.0             # until a fish jumps by itself, out on the water
+const MAX_ZOOM_FROM := 360.0      # the boat's speed where the view starts to widen
+var _cam_boat := Vector2.INF
+var _cam_lead := Vector2.ZERO
 # ---- the world: the time of day, wind and reflections (Settings: scenery effects)
 ## a whole day, in seconds of play. 0 is dawn: morning .. day .. dusk at 0.56 .. night from 0.62 to 0.9 .. dawn again
 const DAY_LEN := 780.0
@@ -106,7 +119,6 @@ var night_amount := 0.0           # 0 by day .. 1 at night (the lights come on)
 var _is_night := false
 var _fx_on := true
 var gust := 0.0                   # more wind in the trees: rain, a storm (vf_world.gd)
-var _reflect_mat: ShaderMaterial
 var lights_layer: Control
 var _glow_tex: Texture2D
 var _lights: Array = []
@@ -127,7 +139,12 @@ var _smoke: CPUParticles2D
 var _glints: CPUParticles2D
 signal poked(kind: String, at: Vector2)     # you tapped a crab, a gull, a bottle, a duck, the thief or a find, "find:<id>" (vf_fun.gd)
 const CRAB_HOP := 70.0
-const FIND_LIFE := 40.0
+const FIND_LIFE := 60.0
+const SCOOP_R := 95.0             # sail this close to something floating and it's yours
+const DUCKLINGS_MAX := 12
+const DUCK_GAP := 46.0
+const DUCK_HOME := 330.0
+var _ducklings: Array = []        # the ducks behind your boat
 const FIND_REACH := 320.0         # a resident answers a tap when the boat is this close (scene px)
 const TAP_MIN := 30.0             # on a touch screen nothing you can poke is smaller than this each way from its middle (layout units: a fingertip)
 var _art_boxes := {}              # a picture (or a cell of a sheet) -> the part of it that's drawn, for tap areas
@@ -173,6 +190,7 @@ func _ready() -> void:
 	backdrop.stretch_mode = TextureRect.STRETCH_SCALE
 	var bm := ShaderMaterial.new()
 	bm.shader = load("res://shaders/vf_backdrop.gdshader")
+	bm.set_shader_parameter("noise", _tex("fx/noise.png"))
 	backdrop.material = bm
 	root.add_child(backdrop)
 	life_layer = _layer(_draw_life)
@@ -183,6 +201,9 @@ func _ready() -> void:
 	mat.set_shader_parameter("noise", _tex("fx/noise.png"))
 	caustics.material = mat
 	root.add_child(caustics)
+	isle_layer = Control.new()
+	isle_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(isle_layer)
 	fx = Node2D.new()
 	boat = TextureRect.new()
 	boat.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -200,6 +221,9 @@ func _ready() -> void:
 	hat_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hat_layer.draw.connect(_draw_hat)
 	boat.add_child(hat_layer)
+	isle_tops = Control.new()
+	isle_tops.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(isle_tops)
 	over = _layer(_draw_over)
 	root.add_child(fx)
 	sky_layer = _layer(_draw_sky)
@@ -229,7 +253,6 @@ func _ready() -> void:
 	_glints = _particles("star_06", 3, 2.4, Color(1, 1, 1, 0.3), 0.03, 0.06)
 	_glints.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
 	_glints.emission_rect_extents = Vector2(SCENE.x * 0.5, SCENE.y * 0.27)     # (out on the water)
-	_glints.position = Vector2(SCENE.x * 0.5, SCENE.y * 0.72)
 	_glints.gravity = Vector2.ZERO
 	_glints.initial_velocity_max = 0.0
 	_glints.emitting = true
@@ -267,11 +290,79 @@ func _fit() -> void:
 	_root_scale = maxf(size.x / SCENE.x, size.y / SCENE.y)
 	_frame_root()
 
-## where the scene sits in the window (it pushes in and shakes for a moment after a big catch)
+## where the world sits in the window (it pushes in and shakes for a moment after a big catch)
 func _frame_root() -> void:
-	var s := _root_scale * (1.0 + 0.018 * _shake)
+	var s := _root_scale * _zoom * (1.0 + 0.018 * _shake)
 	root.scale = Vector2(s, s)
-	root.position = (size - SCENE * s) * 0.5 + Vector2(sin(_t * 47.0), cos(_t * 39.0)) * 7.0 * _shake * _shake * _root_scale
+	root.position = size * 0.5 - cam * s + Vector2(sin(_t * 47.0), cos(_t * 39.0)) * 7.0 * _shake * _shake * _root_scale
+	view = Rect2(-root.position / s, size / s)
+	for c in [backdrop, caustics, atmos]:                 # (these cover the screen, their shaders know where in the world it is)
+		if c == null: continue
+		c.position = view.position
+		c.size = view.size
+		(c.material as ShaderMaterial).set_shader_parameter("view", Vector4(view.position.x / SCENE.x, view.position.y / SCENE.y, view.size.x / SCENE.x, view.size.y / SCENE.y))
+
+	for p in [_ambient, _glints] + _event_fx:
+		if p != null and is_instance_valid(p): p.position = view.get_center()
+
+## The boat has the middle of the screen to itself; when it leaves that, the view comes along, looking ahead. Fast boats see further.
+func _tick_camera(delta: float) -> void:
+	if _scene.is_empty(): return
+	var lead := (boat_pos - _cam_boat) / maxf(delta, 0.001) if _cam_boat != Vector2.INF else Vector2.ZERO
+	_cam_boat = boat_pos
+	_cam_lead = _cam_lead.lerp(lead.limit_length(700.0) * 0.42, 1.0 - exp(-2.2 * delta))
+	_zoom = lerpf(_zoom, 1.0 - 0.14 * smoothstep(MAX_ZOOM_FROM, MAX_ZOOM_FROM + 260.0, lead.length()), 1.0 - exp(-1.1 * delta))
+	cam = cam.lerp(_cam_for(boat_pos + _cam_lead), 1.0 - exp(-4.5 * delta))
+	cam = _cam_in_world(cam)
+	_frame_root()
+
+func _cam_for(p: Vector2) -> Vector2:
+	var room := size / (_root_scale * _zoom) * 0.5 * Vector2(0.28, 0.27)
+	return Vector2(clampf(cam.x, p.x - room.x, p.x + room.x), clampf(cam.y, p.y - room.y, p.y + room.y))
+
+func _cam_in_world(c: Vector2) -> Vector2:
+	var half := size / maxf(_root_scale * _zoom, 0.01) * 0.5
+	var lo := WORLD.position + half
+	var hi := WORLD.end - half
+	return Vector2(clampf(c.x, lo.x, hi.x) if lo.x < hi.x else WORLD.get_center().x, clampf(c.y, lo.y, hi.y) if lo.y < hi.y else WORLD.get_center().y)
+
+## look at the boat at once (a new bay, the boat put somewhere else)
+func snap_camera() -> void:
+	_cam_boat = Vector2.INF
+	_cam_lead = Vector2.ZERO
+	_zoom = 1.0
+	cam = SCENE * 0.5
+	cam = _cam_in_world(_cam_for(boat_pos))
+	_frame_root()
+
+# ---------------------------------------------------------------- islands
+func _place_isles(slug: String) -> void:
+	for l in [isle_layer, isle_tops]:
+		for c in l.get_children(): c.queue_free()
+	isles.clear()
+	var other: bool = VFData.BIOME_ORDER.find(_biome) % 2 == 1
+	for i in ISLES.size():
+		var t := _tex("isles/%s_%s.png" % [slug, ISLES[i][0]])
+		var mt := _tex("isles/%s_%s_mask.png" % [slug, ISLES[i][0]])
+		if t == null or mt == null: continue
+		var img := mt.get_image()
+		if img.is_compressed(): img.decompress()
+		var mid: Vector2 = ISLES[i][1]
+		if other: mid.x = WORLD.position.x + WORLD.end.x - mid.x
+		var flip: bool = i == 2
+		var rect := Rect2(mid - t.get_size() * 0.5 - Vector2(0, 44), t.get_size())
+		var parts := [t, _tex("isles/%s_%s_top.png" % [slug, ISLES[i][0]])]
+		var nodes := []
+		for k in 2:
+			var r := TextureRect.new()
+			r.texture = parts[k]
+			r.position = rect.position
+			r.flip_h = flip
+			r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			(isle_tops if k == 1 else isle_layer).add_child(r)
+			nodes.append(r)
+		nodes[1].visible = false
+		isles.append({"rect": rect, "mid": mid, "flip": flip, "mask": img, "top": nodes[1], "kind": ISLES[i][0]})
 
 func to_screen(p: Vector2) -> Vector2:
 	return global_position + root.position + p * root.scale.x
@@ -311,7 +402,7 @@ func set_aim(screen: Vector2) -> bool:
 ## water at p with a ring of water around it (not touching docks, boats, rocks or the shore),
 ## and not right under our own boat
 func open_water(p: Vector2, margin := 30.0) -> bool:
-	if p.x < 20 or p.y < 20 or p.x > SCENE.x - 20 or p.y > SCENE.y - 20: return false
+	if not WORLD.grow(-20.0).has_point(p): return false
 	if p.distance_to(boat.position + boat.pivot_offset) < 110.0: return false
 	if not _in_water(p, 0.06): return false
 	for i in 8:
@@ -394,8 +485,9 @@ func _fleet_tick() -> void:
 
 ## a crew trip came in: a little splash by one of the crew boats -> its screen position (INF if none shows)
 func crew_splash() -> Vector2:
-	if _fleet.is_empty(): return Vector2.INF
-	var f: Dictionary = _fleet.pick_random()
+	var near := _fleet.filter(func(f): return view.has_point(f.home))
+	if near.is_empty(): return Vector2.INF
+	var f: Dictionary = near.pick_random()
 	var at: Vector2 = f.home + Vector2(randf_range(-70.0, 70.0), randf_range(40.0, 80.0))
 	_add_ripple(at, 34.0, 2.0)
 	burst("splash", at)
@@ -416,6 +508,7 @@ func _particles(texname: String, amount: int, life: float, col: Color, s0: float
 	grad.set_color(grad.get_point_count() - 1, Color(1, 1, 1, 0))
 	p.color_ramp = grad
 	p.emitting = false
+	p.local_coords = true                 # (a splash stays where it is when the view moves)
 	var m := CanvasItemMaterial.new()
 	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	p.material = m
@@ -483,7 +576,7 @@ func _set_ambient(biome: String) -> void:
 	_ambient = _particles(c[0], 24, 5.0, c[1], 0.03, 0.09)
 	_ambient.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
 	_ambient.emission_rect_extents = SCENE * 0.5
-	_ambient.position = SCENE * 0.5
+	_ambient.position = view.get_center()
 	_ambient.gravity = c[2]
 	_ambient.initial_velocity_max = 20.0
 	_ambient.spread = 180.0
@@ -535,7 +628,7 @@ func _event_area(texname: String, amount: int, life: float, col: Color, s0: floa
 	var p := _particles(texname, amount, life, col, s0, s1)
 	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
 	p.emission_rect_extents = SCENE * 0.5
-	p.position = SCENE * 0.5
+	p.position = view.get_center()
 	p.spread = 180.0
 	p.initial_velocity_max = 20.0
 	p.preprocess = life
@@ -560,6 +653,8 @@ func set_biome(name: String) -> void:
 	(caustics.material as ShaderMaterial).set_shader_parameter("reflection", _tex("scenes/%s_reflect.png" % slug))
 	(backdrop.material as ShaderMaterial).set_shader_parameter("sway", _tex("scenes/%s_sway.png" % slug))
 	(atmos.material as ShaderMaterial).set_shader_parameter("mask", mt)
+	(backdrop.material as ShaderMaterial).set_shader_parameter("deep", _deep_colour())
+	_place_isles(slug)
 	_set_lights()
 	_apply_daylight()
 	_bobber_home = Vector2(_scene.bobber[0], _scene.bobber[1]) * SCENE
@@ -582,6 +677,7 @@ func set_biome(name: String) -> void:
 	_tight_to = 0.0
 	_dip_to = 0.0
 	_drop_col = Color(_scene.water[0]).lerp(Color.WHITE, 0.6)
+	snap_camera()
 	_species.clear()
 	for f in VFData.BIOMES[name].fish:
 		_species.append(_species_entry(f))
@@ -591,6 +687,19 @@ func set_biome(name: String) -> void:
 	_place_merchant()
 	_place_fleet()
 	scene_changed.emit()
+
+## the open sea's colour: what the picture shows along its lower edge, where the water is deep
+func _deep_colour() -> Color:
+	var img := backdrop.texture.get_image() if backdrop.texture else null
+	if img == null: return water_tint
+	if img.is_compressed(): img.decompress()
+	var sum := Color(0, 0, 0)
+	var n := 0
+	for x in range(img.get_width() * 3 / 10, img.get_width() * 7 / 10, 16):
+		for y in [12, 30, 48]:
+			sum += img.get_pixel(x, img.get_height() - y)
+			n += 1
+	return Color(sum.r / n, sum.g / n, sum.b / n)
 
 ## a swimming fish's sheet (tools/blender/vf_life.py), or no texture for what has none (it just doesn't swim about)
 func _species_entry(f: String) -> Dictionary:
@@ -900,6 +1009,16 @@ func rod_tip() -> Vector2:
 # ------------------------------------------------------------------ life
 func _mask_px(p: Vector2) -> Color:
 	if _mask == null: return Color(1, 0.5, 0, 1)
+	if p.y >= SCENE.y:                                    # the open sea: deep everywhere, but for the islands
+		for i in isles:
+			var q: Vector2 = p - i.rect.position
+			if not (i.rect as Rect2).has_point(p): continue
+			if i.flip: q.x = i.rect.size.x - 1.0 - q.x
+			var img: Image = i.mask
+			var c := img.get_pixel(clampi(int(q.x / 4.0), 0, img.get_width() - 1), clampi(int(q.y / 4.0), 0, img.get_height() - 1))
+			return c if c.a > 0.5 else Color(0, 0, 0, 0)
+		return Color(1, 1, 0, 1)
+	p.x = SCENE.x - absf(SCENE.x - absf(p.x))             # (the coast goes on mirrored)
 	return _mask.get_pixel(clampi(int(p.x / SCENE.x * _mask.get_width()), 0, _mask.get_width() - 1),
 		clampi(int(p.y / SCENE.y * _mask.get_height()), 0, _mask.get_height() - 1))
 
@@ -920,9 +1039,10 @@ func _on_beach(p: Vector2) -> bool:
 		if _mask_px(p + Vector2(x, 0)).a > 0.3 or _mask_px(p + Vector2(x, -90)).a > 0.3 or _mask_px(p + Vector2(x, 130)).a < 0.5: return false
 	return true
 
-func _rand_point(pred: Callable, tries := 3000) -> Variant:
+## somewhere that suits, in the bay's picture unless you say where to look
+func _rand_point(pred: Callable, tries := 3000, area := Rect2(Vector2.ZERO, SCENE)) -> Variant:
 	for i in tries:
-		var p := Vector2(randf() * SCENE.x, randf() * SCENE.y)
+		var p := area.position + Vector2(randf(), randf()) * area.size
 		if pred.call(p): return p
 	return null
 
@@ -937,7 +1057,7 @@ func _spawn_life() -> void:
 	_say_t = 0.0
 	if not _species.is_empty():
 		for i in 16:
-			var p = _rand_point(_open_water)
+			var p = _rand_point(_open_water, 3000, view.grow(300.0))
 			if p == null: break
 			var sp: Dictionary = _species[randi() % _species.size()]
 			var a := randf() * TAU
@@ -946,7 +1066,7 @@ func _spawn_life() -> void:
 	var bigs := {"Ocean": ["whale", "manta"], "Abyss": ["manta"], "Space": ["whale"], "Sky": ["manta"]}
 	for kind in bigs.get(_biome, []):
 		var t := _tex("life/%s.png" % kind)
-		if t: _big.append({"tex": t, "kind": kind, "pos": Vector2(-400, SCENE.y * randf_range(0.6, 0.9)), "wait": randf_range(4, 14), "vel": Vector2(40, -6)})
+		if t: _big.append({"tex": t, "kind": kind, "pos": Vector2(-1e6, 0), "wait": randf_range(4, 14), "vel": Vector2(40, -6)})
 	if _biome in ["River", "Ocean", "Volcanic", "Sky"]:
 		var g := _tex("life/gull.png")
 		for i in 3:
@@ -982,7 +1102,12 @@ func _process(delta: float) -> void:
 					break
 			f.speed = randf_range(22, 60)
 		if not _in_water(f.pos + Vector2.from_angle(f.ang) * 120.0, 0.12):      # the shore, the dock or a rowboat ahead
-			f.target = f.pos.lerp(Vector2(SCENE.x * 0.5, SCENE.y * 0.85), 0.5)
+			f.target = f.pos + (Vector2(clampf(f.pos.x, 300.0, SCENE.x - 300.0), SCENE.y * 0.9) - f.pos).limit_length(300.0) if f.pos.y < SCENE.y else f.pos - Vector2.from_angle(f.ang) * 300.0
+		if not view.grow(620.0).has_point(f.pos):              # you've sailed on: there are fish here too
+			var here = _rand_point(func(q): return not view.has_point(q) and _open_water(q), 60, view.grow(420.0).intersection(WORLD))
+			if here != null:
+				f.pos = here
+				f.target = here
 		var want_ang: float = (f.target - f.pos).angle()
 		f.ang = rotate_toward(f.ang, want_ang, 1.6 * delta)
 		f.vel = Vector2.from_angle(f.ang) * f.speed
@@ -990,6 +1115,7 @@ func _process(delta: float) -> void:
 	for b in _big:
 		if b.wait > 0.0:
 			b.wait -= delta
+			if b.wait <= 0.0 and b.kind != "gerald": b.pos = Vector2(view.position.x - 500.0, clampf(view.get_center().y + randf_range(0.05, 0.35) * view.size.y, 640.0, WORLD.end.y))
 			continue
 		b.pos += b.vel * delta
 		if b.kind == "gerald":
@@ -998,10 +1124,9 @@ func _process(delta: float) -> void:
 				AudioManager.play_fun("laugh", -17.0, 0.8)
 				if not VF.auto_on: VFHaptics.buzz("gerald")
 				b.line = ""
-		elif b.pos.x > SCENE.x + 500:
-			b.pos = Vector2(-500, SCENE.y * randf_range(0.6, 0.95))
+		elif not view.grow(900.0).has_point(b.pos):
 			b.wait = randf_range(15, 35)
-	_big = _big.filter(func(b): return b.kind != "gerald" or absf(b.pos.x - SCENE.x * 0.5) < SCENE.x * 0.5 + 500.0)
+	_big = _big.filter(func(b): return b.kind != "gerald" or (b.pos.x - view.get_center().x) * signf(b.vel.x) < view.size.x * 0.5 + 500.0)
 	for g in _gulls:
 		# wander: ease the turn rate toward a slowly changing target
 		var want := sin(_t * 0.23 + g.ph) * 0.35 + sin(_t * 0.07 + g.ph * 2.0) * 0.25
@@ -1013,9 +1138,9 @@ func _process(delta: float) -> void:
 		g.glide -= delta
 		if g.glide < -2.4: g.glide = randf_range(1.0, 2.2)
 		if g.glide <= 0.0 or g.scared > 0.0: g.fr += delta * (24.0 if g.scared > 0.0 else 11.0)
-		if g.pos.x < -220 or g.pos.x > SCENE.x + 220 or g.pos.y < -220 or g.pos.y > SCENE.y + 220:
+		if not view.grow(220.0).has_point(g.pos):
 			var from_left := randf() < 0.5
-			g.pos = Vector2(-180 if from_left else SCENE.x + 180, randf_range(0.05, 0.6) * SCENE.y)
+			g.pos = Vector2(view.position.x - 180.0 if from_left else view.end.x + 180.0, view.position.y + randf_range(0.05, 0.6) * view.size.y)
 			g.ang = randf_range(-0.3, 0.3) + (0.0 if from_left else PI)
 			g.turn = 0.0
 	for c in _crabs:
@@ -1038,6 +1163,7 @@ func _process(delta: float) -> void:
 	_show_heading()
 	boat.position = boat_pos - boat.pivot_offset
 	boat.rotation = sin(_t * 1.1) * 0.025 + boat_lean
+	for i in isles: i.top.visible = boat_pos.y < i.mid.y and (i.rect as Rect2).grow(160.0).has_point(boat_pos)
 	var bob := 1.0 + sin(_t * 1.6) * 0.008
 	boat.scale = Vector2(bob * facing, bob)
 	if randf() < delta * 0.6 and _cast_t < 0.0 and not reeled and _reel_t < 0.0:
@@ -1060,6 +1186,7 @@ func _process(delta: float) -> void:
 		if _dart.t >= 1.0:
 			_dart = {}
 	_tick_catch(delta)
+	_tick_camera(delta)
 	_tick_daylight(delta)
 	_leap_wait -= delta
 	if _leap_wait <= 0.0:
@@ -1223,7 +1350,7 @@ func _draw_say() -> void:
 	var w := font.get_string_size(_say_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 	var pad := Vector2(14, 8) * k
 	var box := Rect2(head + Vector2(-w.x * 0.5 - pad.x, -w.y - pad.y * 2.0 - 30.0 * k), w + pad * 2.0)
-	box.position.x = clampf(box.position.x, 12.0, SCENE.x - box.size.x - 12.0)
+	box.position.x = clampf(box.position.x, view.position.x + 12.0, maxf(view.position.x + 12.0, view.end.x - box.size.x - 12.0))
 	_say_box = box
 	var a := clampf(_say_t / 0.3, 0.0, 1.0)
 	over.modulate.a = 1.0
@@ -1453,9 +1580,7 @@ func _tick_catch(delta: float) -> void:
 	_rod_bend += _rod_bend_v * delta
 	_line_tight = move_toward(_line_tight, _tight_to, delta * 7.0)
 	_dip = move_toward(_dip, _dip_to, delta * (16.0 if _dip_to > _dip else 4.0))
-	if _shake > 0.0:
-		_shake = maxf(_shake - delta * 2.2, 0.0)
-		_frame_root()
+	_shake = maxf(_shake - delta * 2.2, 0.0)
 	if not _catch.is_empty():
 		var c := _catch
 		c.t += delta
@@ -1548,7 +1673,7 @@ func _wild_leap() -> void:
 	var names: Array = VFData.BIOMES.get(_biome, {}).get("fish", []).filter(func(f): return not f in ["Turtle", "Guardian", "Galactic Crab"])
 	if names.is_empty() or _mask == null: return
 	var from_boat := boat.position + boat.pivot_offset
-	var p = _rand_point(func(q): return _in_water(q, 0.3) and q.distance_to(from_boat) > 260.0 and q.distance_to(_bobber) > 180.0, 60)
+	var p = _rand_point(func(q): return _in_water(q, 0.3) and q.distance_to(from_boat) > 260.0 and q.distance_to(_bobber) > 180.0, 60, view.intersection(WORLD))
 	if p == null: return
 	var fish_name: String = "Dolphin" if "Dolphin" in names and randf() < 0.6 else names.pick_random()
 	var t: Texture2D = _tex("fish/%s.png" % VFData.slug(fish_name))
@@ -1718,12 +1843,7 @@ func poke(screen: Vector2, gulls := true) -> bool:
 	var wings := Rect2(float(gull.get("glide", 0)) * float(gull.get("cell", 0)), 2.0 * float(gull.get("cell", 0)), float(gull.get("cell", 0)), float(gull.get("cell", 0)))    # side on, wings out
 	for f in _floaters:
 		if _tap_box(f.tex, u * 1.35 / float(finds[f.kind]), Rect2(0, 0, finds.cell, finds.cell), f.dir).has_point(p - f.pos):
-			var at: Vector2 = f.pos
-			var kind: String = f.kind
-			_floaters.erase(f)
-			_add_ripple(at, 46.0, 2.0)
-			burst("splash", at)
-			poked.emit(kind, at)
+			_scoop(f)
 			return true
 	if not _thief.is_empty() and _tap_box(_tex("life/gull.png"), u * 0.68 / float(gull.unit_px), wings, 1.0, 24.0).has_point(p - _thief.pos):     # (it's in a hurry)
 		var at: Vector2 = _thief.pos
@@ -1747,6 +1867,48 @@ func poke(screen: Vector2, gulls := true) -> bool:
 				poked.emit("gull", g.pos)
 				return true
 	return false
+
+## something floating is yours: you tapped it, or sailed over it
+func _scoop(f: Dictionary) -> void:
+	_floaters.erase(f)
+	_add_ripple(f.pos, 46.0, 2.0)
+	burst("splash", f.pos)
+	if f.kind == "duck" and _ducklings.size() < DUCKLINGS_MAX: _ducklings.append({"tex": f.tex, "pos": f.pos, "dir": 1.0, "ph": randf() * TAU})
+	poked.emit(f.kind, f.pos)
+
+## Rescued ducks swim behind the boat in a line. Back at the shop they're home (vf_fun.gd pays).
+func _tick_ducklings(delta: float) -> void:
+	if _ducklings.is_empty(): return
+	var y := deg_to_rad(boat_yaw)
+	var ahead: Vector2 = boat_pos - Vector2(cos(y), -sin(y) * 0.82) * boat_hull(0).r.x * 1.1
+	for d in _ducklings:
+		var gap: Vector2 = ahead - d.pos
+		var far := gap.length() - DUCK_GAP
+		if far > 900.0: d.pos = ahead                       # (a new bay: they came along)
+		elif far > 0.0:
+			d.pos += gap.normalized() * far * (1.0 - exp(-5.0 * delta))
+			if absf(gap.x) > 12.0: d.dir = signf(gap.x)
+			if far > 6.0 and randf() < delta * 1.2: _add_ripple(d.pos, 20.0, 1.2)
+		ahead = d.pos
+	var shop := _shop_rect()
+	if shop.size.x > 0.0 and boat_pos.distance_to(Vector2(clampf(boat_pos.x, shop.position.x, shop.end.x), shop.end.y)) < DUCK_HOME:
+		var n := _ducklings.size()
+		var at: Vector2 = _ducklings[0].pos
+		_ducklings.clear()
+		burst("sparkle", at)
+		poked.emit("ducks_home:%d" % n, at)
+
+func _draw_ducklings() -> void:
+	if _ducklings.is_empty(): return
+	var info: Dictionary = manifest.get("life", {}).get("finds", {})
+	if info.is_empty(): return
+	var cell := float(info.cell)
+	var s: float = float(_scene.get("unit_px", 56.0)) * 0.8 / float(info.duck)
+	for d in _ducklings:
+		life_layer.draw_set_transform(d.pos + Vector2(0, 8), 0.0, Vector2(1.0, 0.38))
+		life_layer.draw_circle(Vector2.ZERO, 24.0, Color(0.02, 0.12, 0.18, 0.16))
+		life_layer.draw_set_transform(d.pos + Vector2(0, sin(_t * 5.0 + d.ph) * 2.5), sin(_t * 4.0 + d.ph) * 0.12, Vector2(s * d.dir, s))
+		life_layer.draw_texture_rect(d.tex, Rect2(-cell * 0.5, -cell * 0.5, cell, cell), false)
 
 ## Where a creature is on screen, around the point it's drawn at (scene px): a tap in here pokes it, a tap beside it still casts. It's
 ## the picture's own outline (region: its cell on a sheet), a little bigger, and on a touch screen never smaller than a fingertip.
@@ -1782,10 +1944,10 @@ func on_honk() -> void:
 			f.speed = 120.0
 
 func spawn_find(kind: String) -> void:
-	if _floaters.size() >= 2 or _mask == null: return
-	var p = _rand_point(func(q): return _open_water(q) and q.y > 400.0 and q.distance_to(boat_pos) > 300.0, 300)
+	if _floaters.size() >= 3 or _mask == null: return
+	var p = _rand_point(func(q): return _open_water(q) and q.y > 400.0 and q.distance_to(boat_pos) > 300.0, 300, view.grow(-60.0).intersection(WORLD))
 	if p == null: return
-	var heading: Vector2 = (Vector2(SCENE.x * 0.5, SCENE.y * 0.72) - (p as Vector2)).normalized().rotated(randf_range(-0.7, 0.7))
+	var heading: Vector2 = (view.get_center() - (p as Vector2)).normalized().rotated(randf_range(-0.7, 0.7))
 	_floaters.append({"kind": kind, "tex": _tex("life/%s.png" % kind), "pos": p, "vel": heading * randf_range(8.0, 15.0), "t": 0.0, "ph": randf() * TAU,
 		"dir": 1.0 if heading.x >= 0.0 else -1.0})
 	_add_ripple(p, 40.0, 2.0)
@@ -1806,13 +1968,13 @@ func spawn_resident(id: String) -> void:
 func _resident_spot(ashore: bool) -> Variant:
 	var edge := FIND_EDGE * root.scale.x
 	var hud := _hud_rects(edge)
-	var view := Rect2(global_position, size).grow(-edge)
+	var clear := Rect2(global_position, size).grow(-edge)
 	var shop := _shop_rect().grow(FIND_SHOP_GAP)
 	for far in [FIND_REACH + 150.0, FIND_REACH + 30.0, 0.0]:
 		var spot = _rand_point(func(q):
 			if not (_on_beach(q) if ashore else _open_water(q)) or shop.has_point(q) or q.distance_to(boat_pos) < far: return false
 			var at := to_screen(q)
-			return view.has_point(at) and not hud.any(func(r): return r.has_point(at)) and _boat_gets_near(q), 400)
+			return clear.has_point(at) and not hud.any(func(r): return r.has_point(at)) and _boat_gets_near(q), 400, view.intersection(WORLD))
 		if spot != null: return spot
 	return null
 
@@ -1882,7 +2044,7 @@ func tap_areas_test() -> void:
 		var hit_beside := poke(to_screen(beside)) and heard.has(_kind_of(name))
 		heard.clear()
 		var hit_on := poke(to_screen(t[1] + box.get_center())) and heard.has(_kind_of(name))
-		print("TAP %s: %dx%d scene px, a tap on it pokes it: %s, 16 px past its edge: %s" % [name, box.size.x, box.size.y, hit_on, hit_beside])
+		print("TAP %s: %dx%d scene px, a tap on it pokes it: %s %s, 16 px past its edge: %s" % [name, box.size.x, box.size.y, hit_on, heard, hit_beside])
 		if not hit_on or hit_beside: fails += 1
 	poked.disconnect(listen)
 	print("TAP %s (%d failures)" % ["PASS" if fails == 0 else "FAILED", fails])
@@ -1938,13 +2100,13 @@ func spawn_gerald(line: String, look := "Gerald", size := 1.0) -> void:
 	if t == null: t = _tex("life/gerald.png")
 	if t == null: return
 	var dir := 1.0 if randf() < 0.5 else -1.0
-	var y := clampf(boat_pos.y + (170.0 if boat_pos.y < 760.0 else -170.0) + randf_range(-30.0, 30.0), 620.0, 900.0)    # (water from edge to edge in every biome)
-	_big.append({"tex": t, "kind": "gerald", "len": 7.0 * size, "pos": Vector2(SCENE.x * 0.5 - dir * (SCENE.x * 0.5 + 460.0), y), "wait": 0.0,
+	var y := clampf(boat_pos.y + (170.0 if boat_pos.y < 760.0 else -170.0) + randf_range(-30.0, 30.0), 620.0, WORLD.end.y - 100.0)    # (below 620 there's water from edge to edge in every biome)
+	_big.append({"tex": t, "kind": "gerald", "len": 7.0 * size, "pos": Vector2(view.get_center().x - dir * (view.size.x * 0.5 + 460.0), y), "wait": 0.0,
 		"vel": Vector2(dir * 190.0, randf_range(-6.0, 6.0)), "line": line})
 
 func spawn_thief() -> void:
 	var left := randf() < 0.5
-	_thief = {"pos": Vector2(-120.0 if left else SCENE.x + 120.0, randf_range(0.28, 0.6) * SCENE.y), "vel": Vector2(205.0 if left else -205.0, randf_range(-18.0, 18.0)),
+	_thief = {"pos": Vector2(view.position.x - 120.0 if left else view.end.x + 120.0, view.position.y + randf_range(0.28, 0.6) * view.size.y), "vel": Vector2(205.0 if left else -205.0, randf_range(-18.0, 18.0)),
 		"fr": 0.0, "fish": _species.pick_random() if not _species.is_empty() else {}}
 	say("Hey! That's my lunch!", 3.0)
 
@@ -1954,7 +2116,9 @@ func _tick_finds(delta: float) -> void:
 		f.t += delta
 		f.pos += f.vel * delta
 		if randf() < delta * 0.35: _add_ripple(f.pos, 30.0, 1.5, 0.0)
+		if (f.pos as Vector2).distance_to(boat_pos) < SCOOP_R and f.t > 0.5: _scoop.call_deferred(f)
 	_floaters = _floaters.filter(func(f): return f.t < FIND_LIFE and _in_water(f.pos, 0.05))
+	_tick_ducklings(delta)
 	if not _resident.is_empty():
 		_resident.t += delta
 		if randf() < delta * 0.35 and _resident.sits == "water": _add_ripple(_resident.pos, 30.0, 1.5, 0.0)
@@ -1962,13 +2126,14 @@ func _tick_finds(delta: float) -> void:
 	if not _thief.is_empty():
 		_thief.pos += _thief.vel * delta
 		_thief.fr += delta * 16.0
-		if _thief.pos.x < -200.0 or _thief.pos.x > SCENE.x + 200.0:
+		if (_thief.pos.x - view.get_center().x) * signf(_thief.vel.x) > view.size.x * 0.5 + 200.0:
 			_thief = {}
 			poked.emit("thief_away", Vector2.ZERO)
 
 func _draw_finds() -> void:
 	var info: Dictionary = manifest.get("life", {}).get("finds", {})
 	if info.is_empty(): return
+	_draw_ducklings()
 	for f in _floaters:
 		_draw_find(f, float(info[f.kind]), float(info.cell), FIND_LIFE, FIND_SITS.water)
 	if not _resident.is_empty():

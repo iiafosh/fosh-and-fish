@@ -25,6 +25,7 @@ func _init() -> void:
 	check(VFData.charm_total_cap(0) == 168, "P0 charm cap is 8*6*7/2 = 168 (1.1: tier 6, one more every two prestiges)")
 	check(VFData.charm_total_cap(1) == 168 and VFData.charm_total_cap(2) == 224 and VFData.charm_tier_cap(8) == 10, "P1 charm cap 168, P2 224 (8*7*8/2), the old tier 10 at P8")
 	_test_charm_drops()
+	_test_fixes_1_2()
 	var s := 0
 	for i in VFData.UPGRADES.better_fish.max:
 		s += VFData.curve_cost(VFData.UPGRADES.better_fish.total, VFData.UPGRADES.better_fish.max, i + 1)
@@ -968,6 +969,12 @@ func _test_counters(v) -> void:
 	var d0: int = v.ducks
 	m.stage.poked.emit("duck", Vector2.ZERO)
 	check(v.ducks == d0 + 1, "ducks count themselves")
+	var paid := []
+	for n in [1, 4]:
+		var before: float = v.money
+		m.stage.poked.emit("ducks_home:%d" % n, Vector2.ZERO)
+		paid.append(v.money - before)
+	check(paid[0] > 0.0 and paid[1] > paid[0] * 4.0, "ducks brought home pay, and four at once pay more than four trips (%s)" % [paid])
 	var Bot = load("res://tests/reel_bot.gd")
 	seed(99)
 	v.reel_rounds = VFData.ROOKIE_ROUNDS
@@ -995,6 +1002,9 @@ func _test_counters(v) -> void:
 ## stand-ins for what vf_fun.gd asks of vf_main and the stage
 class FunStage:
 	signal poked(kind: String, at: Vector2)
+	const SCENE := Vector2(1920, 1080)
+	var boat_pos := Vector2(740, 640)
+	var _ducklings := []
 	var night_amount := 0.0
 	var said := ""
 	func spawn_find(_kind: String) -> void: pass
@@ -1090,6 +1100,52 @@ func _test_resident_timing(v) -> void:
 ## and a win puts it back
 ## 1.1 charms: a drop is a few of one kind (the banner hears of it), a chest with every charm maxed gives money and XP
 ## instead of nothing, and a chest says what it gave
+## bugs found by reading the whole game (Dec 2026)
+func _test_fixes_1_2() -> void:
+	print("== what 1.2 fixed")
+	var v = load("res://scripts/vf/vf_game.gd").new()
+	v.autosave = false
+	v.tutorial = 99
+	v.rng.seed = 4
+	var worst := 1.0
+	for b in VFData.BIOME_ORDER:
+		v.biome = b
+		v.level = maxi(1, int(VFData.BIOMES[b].level))
+		for r in VFData.ROD_ORDER:
+			if not VFData.is_exclusive_rod(r) and VFData.RODS[r].level <= v.level and b in VFData.RODS[r].biomes: v.rod = r
+		var sum := 0.0
+		for i in 3000:
+			var c: Dictionary = v._distribute(v._fish_count())
+			for f in c: sum += c[f] * v.fish_price(f)
+		var says: float = v.find_value(1.0) / (sum / 3000.0 * v.sell_mult())
+		worst = maxf(worst, maxf(says, 1.0 / says))
+	check(worst < 1.35, "a find worth one cast pays about what one cast brings, in every biome (at worst x%.2f; it was x107 in the Abyss)" % worst)
+	v = load("res://scripts/vf/vf_game.gd").new()
+	v.autosave = false
+	v._roll_quest_day()
+	var quests := []
+	var told := []
+	v.toast.connect(func(t, _k): if t.contains("Level-ups"): quests.append(t))
+	v.leveled_up.connect(func(l, _r): told.append(l))
+	v.add_xp(60000)
+	check(quests.size() == 3, "many levels at once: each step of the level-up quest pays once (%d paid; it was 87)" % quests.size())
+	var each: bool = told.size() == v.level - 1
+	for i in range(2, v.level + 1): each = each and i in told
+	check(each, "and every level is told once (%d levels)" % told.size())
+	v.week_key = "1999-%d" % int((Time.get_unix_time_from_system() / 86400.0 + 3) / 7)
+	v.week_trips = 77
+	v.quest_day = ""
+	v._roll_quest_day()
+	check(v.week_trips == 77, "New Year in the middle of a week keeps the week's trips")
+	v.level = 1
+	var empty := 0
+	for i in 300: if v._open_chest("super").items.is_empty(): empty += 1
+	check(empty == 0, "no chest is ever empty, at any level")
+	var d: Dictionary = v.to_dict()
+	d.daily_last = Time.get_unix_time_from_system() + 9e7
+	v._apply(d)
+	check(v.daily_ready_in() <= VFData.DAILY_EVERY + 1.0, "a clock that was years ahead doesn't lock the daily reward for years")
+
 func _test_charm_drops() -> void:
 	var g = load("res://scripts/vf/vf_game.gd").new()
 	g.autosave = false

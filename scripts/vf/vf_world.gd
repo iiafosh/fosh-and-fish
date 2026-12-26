@@ -68,7 +68,6 @@ func _init(main) -> void:
 	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	glow_layer.material = add
 	veil = ColorRect.new()
-	veil.size = stage.SCENE
 	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var vm := ShaderMaterial.new()
 	vm.shader = load("res://shaders/vf_weather.gdshader")
@@ -82,7 +81,6 @@ func _init(main) -> void:
 
 func _layer(cb: Callable) -> Control:
 	var c := Control.new()
-	c.size = stage.SCENE
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	c.draw.connect(cb)
 	stage.root.add_child(c)
@@ -146,7 +144,7 @@ func _show_pill() -> void:
 		subs.insert(0, "Wish: +%d%% fish, next cast" % int(VFData.WISH_FISH * 100.0))
 		if title == "": title = "A wish"
 		icon = "shooting-star"
-	var on: bool = title != "" and VF.tutorial >= 99 and VF.level >= VFData.SPOT_LEVEL and not (m.compact() and subs.is_empty())
+	var on: bool = title != "" and VF.tutorial >= 99 and VF.level >= VFData.SPOT_LEVEL and not subs.is_empty()
 	var key := "%s|%s|%s" % [title, " · ".join(subs), on]
 	if key == _shown: return
 	_shown = key
@@ -264,6 +262,8 @@ func _show_veil() -> void:
 	var look: Dictionary = LOOKS.get(weather, {})
 	var on: bool = stage._fx_on and (amount > 0.0 or _flash > 0.0)
 	veil.visible = on
+	veil.position = stage.view.position
+	veil.size = stage.view.size
 	stage.gust = amount * float(look.get("wind", 0.0)) if stage._fx_on else 0.0
 	if not on: return
 	var mat := veil.material as ShaderMaterial
@@ -282,7 +282,7 @@ func _tick_sky(delta: float) -> void:
 		_drops += delta * 16.0 * amount
 		while _drops >= 1.0:
 			_drops -= 1.0
-			var q := Vector2(randf() * stage.SCENE.x, randf() * stage.SCENE.y)
+			var q: Vector2 = stage.view.position + Vector2(randf(), randf()) * stage.view.size
 			if stage._in_water(q, 0.03): stage._add_ripple(q, randf_range(9.0, 18.0), 1.0)
 	if weather == "storm" and amount > 0.6:
 		_bolt_wait -= delta
@@ -293,10 +293,10 @@ func _tick_sky(delta: float) -> void:
 ## lightning hits the water. Sometimes it stuns a school: a hot spot right there
 func strike() -> void:
 	var v := _view()
-	var to = stage._rand_point(func(q): return stage.open_water(q, 70.0) and _in_view(q, v), 80)
-	if to == null: to = stage.SCENE * Vector2(randf_range(0.25, 0.75), 0.62)
+	var to = stage._rand_point(func(q): return stage.open_water(q, 70.0) and _in_view(q, v), 80, stage.view)
+	if to == null: return
 	var pts := PackedVector2Array()
-	var from := Vector2(to.x + randf_range(-260.0, 260.0), -30.0)
+	var from := Vector2(to.x + randf_range(-260.0, 260.0), stage.view.position.y - 30.0)
 	for i in 10:
 		var p: Vector2 = from.lerp(to, i / 9.0)
 		if i > 0 and i < 9: p.x += randf_range(-48.0, 48.0)
@@ -336,7 +336,7 @@ func _tick_spots(delta: float, busy: bool) -> void:
 	_spot_wait -= delta * (1.4 if String(VF.world.weather) in ["rain", "storm", "bloom"] else 1.0)
 	if _spot_wait <= 0.0:
 		_spot_wait = randf_range(VFData.SPOT_EVERY[0], VFData.SPOT_EVERY[1])
-		spawn_spot(_pick_spot())
+		spawn_spot(_pick_spot(), null, int(VF.stats.get("spots", 0)) > 2 and randf() < 0.3)
 
 func _pick_spot() -> String:
 	var total := 0.0
@@ -348,16 +348,16 @@ func _pick_spot() -> String:
 	return "school"
 
 ## a hot spot turns up: where you can reach it most of the time, now and then further out (sail there)
-func spawn_spot(kind: String, at = null) -> void:
+## (far: beyond the screen, worth a trip. An arrow at the screen's edge points there, vf_sail.gd)
+func spawn_spot(kind: String, at = null, far := false) -> void:
 	if at == null:
 		var v := _view(100.0, VFData.SPOT_R)          # (the whole ring in the clear, not just its middle)
 		var shop: Rect2 = stage._shop_rect().grow(120.0)
-		var near := randf() < 0.75
 		at = stage._rand_point(func(q):
 			if not stage.open_water(q, 70.0) or shop.has_point(q) or not _clear_of_boats(q): return false
 			var d: float = q.distance_to(stage.boat_pos)
-			if d < 240.0 or (near and d > stage.MAX_CAST * 0.9): return false
-			return _in_view(q, v), 1500)
+			if far: return d > stage.MAX_CAST
+			return d > 240.0 and d < stage.MAX_CAST * 0.9 and _in_view(q, v), 1500, (stage.view.grow(700.0) if far else stage.view).intersection(stage.WORLD))
 		if at == null: return
 	spots.append({"kind": kind, "pos": at, "t": 0.0, "life": VFData.SPOT_LIFE, "hits": int(VFData.SPOTS[kind].hits), "gone": -1.0})
 	if int(VF.stats.get("spots", 0)) == 0 and not stage.talking(): stage.say("Something's stirring out there. Cast right into the ring!", 4.0)
@@ -469,7 +469,7 @@ func spawn_star(slow := 1.0) -> void:
 
 func _start_rainbow() -> void:
 	var v := _view(110.0)
-	var end = stage._rand_point(func(q): return stage.open_water(q, 60.0) and q.x > stage.SCENE.x * 0.4 and _in_view(q, v), 300)
+	var end = stage._rand_point(func(q): return stage.open_water(q, 60.0) and q.x > stage.view.position.x + stage.view.size.x * 0.4 and _in_view(q, v), 300, stage.view)
 	if end == null: return
 	rainbow = {"t": 0.0, "life": RAINBOW_LIFE, "end": end, "taken": false}
 	stage.say("A rainbow! They say there's gold where it ends.", 4.0)
@@ -683,7 +683,7 @@ func capture_test(dir: String) -> void:
 	spots.clear()
 	# one the line can't reach: the captain says so
 	var seen := _view(60.0)
-	var far = stage._rand_point(func(q): return stage.open_water(q, 70.0) and q.distance_to(stage.boat_pos) > stage.MAX_CAST + 140.0 and _in_view(q, seen), 3000)
+	var far = stage._rand_point(func(q): return stage.open_water(q, 70.0) and q.distance_to(stage.boat_pos) > stage.MAX_CAST + 140.0 and _in_view(q, seen), 3000, stage.view)
 	if far != null:
 		spawn_spot("school", far)
 		stage._say_t = 0.0

@@ -15,6 +15,7 @@ const NOTES := ["Help! Stranded on an island. No rush, the fishing's great.", "T
 	"Roses are red, the ocean is blue. I lost my boat. Have you seen it too?", "This is not a bottle. It's a cry for help. Also a bottle.",
 	"The treasure is buried where the X is. That's all I remember.", "Your hat looks great from down here. Signed, a fish.",
 	"Whoever you are: stop feeding the gulls. They've formed a union."]
+const DUCKS_HOME := ["Everybody out! Wipe your feet.", "Head count. ...One of you is a decoy.", "The shopkeeper calls them 'staff' now.", "Home at last. They never said thank you."]
 const DUCK_LINES := ["It's watching you now.", "You collect these now. That's who you are.", "Quack.", "Nobody knows where they come from.", "It squeaks with disapproval."]
 const DUCK_MILESTONES := {10: "Ten ducks. The fish are concerned.", 25: "Twenty-five ducks. Your family is concerned.", 50: "Fifty ducks. The ducks are concerned."}
 const CAUGHT_LINES := ["One of them looked at you funny.", "They seemed disappointed.", "A crab saw the whole thing.", "They'll tell their friends.",
@@ -45,8 +46,8 @@ func tick(delta: float) -> void:
 	if VF.tutorial < 99 or m.launcher_open() or m.overlay.visible or m.minigame != null or m._phone_open() or m.sail.state != "idle": return
 	_find_wait -= delta
 	if _find_wait <= 0.0:
-		_find_wait = randf_range(40.0, 100.0)
-		m.stage.spawn_find("duck" if randf() < 0.3 else "bottle")
+		_find_wait = randf_range(35.0, 80.0) * (0.45 if m.stage.boat_pos.y > m.stage.SCENE.y else 1.0)     # (more drifts about out at sea: DERIVED)
+		m.stage.spawn_find("duck" if randf() < 0.55 else "bottle")
 	if _resident_left <= 0.0:
 		_resident_wait -= delta
 		if _resident_wait <= 0.0: _send_resident()
@@ -118,6 +119,13 @@ func _on_poked(kind: String, at: Vector2) -> void:
 	if kind.begins_with("find:"):
 		_found(kind.substr(5), at)
 		return
+	if kind.begins_with("ducks_home:"):      # the ducks you rescued are back at the shop: the more at once, the better (DERIVED)
+		var n := int(kind.get_slice(":", 1))
+		AudioManager.play_fun("quack", -6.0, 1.15)
+		_pay(n * (1.0 + 0.25 * n), at)
+		m._toast("%d duck%s home safe!" % [n, "" if n == 1 else "s"], "quest")
+		m.stage.say(DUCKS_HOME.pick_random(), 3.2)
+		return
 	match kind:
 		"crab":
 			VF.stat_add("crab_pokes")
@@ -142,7 +150,7 @@ func _on_poked(kind: String, at: Vector2) -> void:
 			VF.ducks += 1
 			VF.save_game()
 			_pay(1.0 + minf(VF.ducks, 20.0) * 0.1, at)
-			m._toast("Rubber duck #%d! %s" % [VF.ducks, DUCK_MILESTONES.get(VF.ducks, DUCK_LINES.pick_random())], "quest")
+			m._toast("Rubber duck #%d! %s" % [VF.ducks, DUCK_MILESTONES.get(VF.ducks, "It follows you now. Take it to the shop!" if m.stage._ducklings.size() <= 1 else DUCK_LINES.pick_random())], "quest")
 		"thief":
 			VF.stat_add("thieves")
 			AudioManager.play_fun("squawk", -7.0, 0.85)

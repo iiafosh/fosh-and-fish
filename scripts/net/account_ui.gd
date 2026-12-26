@@ -61,15 +61,6 @@ func _render_key() -> String:
 	return str([B.state, B.op, B.message, B.conflict.is_empty(), B.display_name, B.lb_state, B.need_new_password,
 		B.reset_sent_to, B.renaming, m._panel_tab])
 
-## the Account tile's subtitle in the Menu grid
-func tile_subtitle() -> String:
-	if not Backend.configured(): return "Cloud save & leaderboard"
-	if not Backend.conflict.is_empty(): return "Choose which save to keep"
-	match Backend.state:
-		"signed_in": return "Signed in as " + Backend.display_name
-		"offline": return "Offline · syncs when back"
-	return "Cloud save & leaderboard"
-
 # ================================================================= build
 func build(tab: String) -> void:
 	_fields = {}

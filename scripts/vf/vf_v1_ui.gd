@@ -87,7 +87,7 @@ func build_hud() -> void:
 	pearls_btn = m.pill_button("drop", "0", "", false)
 	pearls_btn.icon = pearl_tex()
 	pearls_btn.add_theme_constant_override("icon_max_width", 18)
-	pearls_btn.tooltip_text = "Pearls: spend them in the Pearl Shop (Menu -> Store)"
+	pearls_btn.tooltip_text = "Pearls: spend them in the Shop"
 	pearls_btn.pressed.connect(func(): AudioManager.play_click(); m._open_panel("store", "Pearl Shop" if VF.pearls > 0 else "Packs"))
 	m.hud_row.add_child(pearls_btn)
 	m.hud_row.move_child(pearls_btn, 2)                         # after the level and the money
@@ -142,6 +142,7 @@ void fragment() {
 func tick(delta: float) -> void:
 	if pearls_btn == null: return
 	m.pill_text(pearls_btn, VF.commas(VF.pearls))
+	pearls_btn.visible = VF.pearls > 0
 	var on: bool = VF.event_active()
 	if on:
 		var e: Dictionary = VFData.EVENTS[VF.ev_id]
@@ -167,7 +168,7 @@ func tick(delta: float) -> void:
 		boss_bar.visible = false
 		event_pill.add_theme_stylebox_override("panel", m.pill_box(false, 10, 5))
 	event_sub.visible = on and not m.compact()
-	event_pill.visible = (VF.level >= 3 or on) and (on or not m.compact() or VF.event_next_in() < 60.0)   # (phones: just the last minute)
+	event_pill.visible = on or (VF.level >= 3 and VF.event_next_in() < 60.0)      # (before that it's one more thing to read)
 	var fx_id: String = VF.ev_id if on else ""
 	if m.stage.event_fx_id != fx_id: m.stage.set_event_fx(fx_id)
 	_glow_k = move_toward(_glow_k, 1.0 if on else 0.0, delta * 1.5)
@@ -866,8 +867,7 @@ func reel11() -> void:
 	# its own, so it's hidden again just before each frame is drawn); the mini-game card, the Derby clock, panels and
 	# toasts aren't part of it
 	var enforce := func():
-		var nodes: Array = [m.card, m.sell_btn, m.fish_btn, m.mode_pill, m.top_right, m.hud_col, m.boost_pill,
-			m.chips.rod.get_parent().get_parent(), m.idle.auto_pill, m._coach]
+		var nodes: Array = [m.card, m.sell_btn, m.fish_btn, m.side_pills, m.top_right, m.hud_col, m.gear_box, m._coach]
 		for s in m.sail._signs.values(): nodes.append(s)
 		for n in nodes:
 			if n != null and is_instance_valid(n): n.visible = false

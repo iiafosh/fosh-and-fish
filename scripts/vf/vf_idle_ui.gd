@@ -17,9 +17,6 @@ const SPIN_SECS := 3.6
 
 var m                                 # vf_main
 var auto_pill: Button
-var fleet_pill: PanelContainer
-var fleet_title: Label
-var fleet_sub: Label
 var gift_btn: Button
 var back_card: Control                # the welcome-back card, while it's up
 var _back_panel: PanelContainer
@@ -53,41 +50,11 @@ func _rerender(kinds: Array) -> void:
 func build_hud() -> void:
 	# Auto: above the catch-mode pill, left of the cast button
 	auto_pill = m.pill_button("robot", "Auto")
-	auto_pill.anchor_left = 1.0
-	auto_pill.anchor_right = 1.0
-	auto_pill.anchor_top = 1.0
-	auto_pill.anchor_bottom = 1.0
-	auto_pill.offset_right = -112
-	auto_pill.offset_top = -125
-	auto_pill.offset_bottom = -85
-	auto_pill.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	auto_pill.pressed.connect(func():
 		VF.set_auto(not VF.auto_on)
 		_style_auto()
 		m._toast("Auto-fish on: your boat casts by itself. Tap or hold to fish faster" if VF.auto_on else "Auto-fish off", "quest"))
-	m.add_child(auto_pill)
-	m.move_child(auto_pill, m.mode_pill.get_index() + 1)          # (under the menus)
-	# the Fleet: a dark pill in the left column (click: the Fleet)
-	fleet_pill = PanelContainer.new()
-	fleet_pill.add_theme_stylebox_override("panel", m.pill_box(false, 10, 5))
-	fleet_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	fleet_pill.mouse_filter = Control.MOUSE_FILTER_STOP
-	fleet_pill.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	fleet_pill.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed: m._open_panel("fleet"))
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 8)
-	var ic: TextureRect = m.icon(m.ph("sailboat"), 18)
-	ic.modulate = Color("#7ef0c6")
-	h.add_child(ic)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", -3)
-	fleet_title = m.lbl("", 13, Color.WHITE)
-	fleet_sub = m.lbl("", 10, Color(1, 1, 1, 0.75))
-	v.add_child(fleet_title)
-	v.add_child(fleet_sub)
-	h.add_child(v)
-	fleet_pill.add_child(h)
-	m.hud_col.add_child(fleet_pill)
+	m.add_side_pill(auto_pill, m.mode_pill.get_index())
 	# Daily: a gift first in the top-right row, with a badge when something waits
 	gift_btn = m.pill_button("gift", "Daily", "")
 	gift_btn.tooltip_text = "Daily rewards: the 7-day calendar and the daily spin"
@@ -117,22 +84,6 @@ func _refresh_hud() -> void:
 	auto_pill.visible = VF.auto_unlocked() and not m.launcher_open()
 	gift_btn.visible = VF.level >= VFData.DAILY_LEVEL
 	m.pill_badge(gift_btn, (1 if VF.daily_ready_in() <= 0.0 else 0) + (1 if VF.spin_free() else 0))
-	fleet_pill.visible = VF.fleet_unlocked()
-	if VF.crews <= 0:
-		var c: int = VF.next_crew_cost()
-		fleet_title.text = "Hire a crew  %s" % m.money_str(c)
-		fleet_sub.text = "They fish for you, even while you're away"
-		var sb: StyleBoxFlat = m.pill_box(false, 10, 5)
-		if VF.money >= c:
-			sb.border_color = Color(C_SUN, 0.55)
-			sb.set_border_width_all(1)
-		fleet_pill.add_theme_stylebox_override("panel", sb)
-	else:
-		fleet_title.text = "%d crew%s  ·  %s fish/min" % [VF.crews, "" if VF.crews == 1 else "s", VF.fmt(VF.fleet_fish_per_min())]
-		fleet_sub.text = "Fishing for you, even while you're away"
-		fleet_pill.add_theme_stylebox_override("panel", m.pill_box(false, 10, 5))
-	fleet_sub.visible = false
-	fleet_pill.tooltip_text = fleet_sub.text
 
 
 func tick(_delta: float) -> void:

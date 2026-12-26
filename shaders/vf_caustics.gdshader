@@ -4,6 +4,8 @@ shader_type canvas_item;
 // mask: R = water, G = depth (0 shore .. 1 deep), A = coverage. noise: a seamless noise (tools/art/make_fx.py).
 // reflection: the world mirrored in the water (render_reflection in tools/blender/vf_topdown.py).
 
+#include "vf_sea.gdshaderinc"
+
 uniform sampler2D mask : filter_linear;
 uniform sampler2D noise : filter_linear, repeat_enable;
 uniform sampler2D reflection : filter_linear;
@@ -26,15 +28,20 @@ float caustic(vec2 p, float t) {
 }
 
 void fragment() {
-	vec4 m = texture(mask, UV);
+	vec2 at = world_at(UV);
+	vec2 bay = fold(at);
+	float sea = open_sea(at);
+	vec4 m = mix(texture(mask, bay), vec4(1.0), sea);
 	float water = m.r * m.a;
 	if (water < 0.004) {
 		COLOR = vec4(0.0);
 	} else {
 		float depth = m.g;
 		float t = TIME * 0.55;
-		float w = 1.0 / (0.62 + UV.y * 0.72);           // the perspective: 1.6 at the far side, 0.75 up close
-		vec2 p = vec2((UV.x - 0.5) * 1.78, UV.y) * w;
+		float near = min(at.y, 1.0);
+		float w = 1.0 / (0.62 + near * 0.72);           // the perspective: 1.6 at the far side, 0.75 up close (and out at sea)
+		vec2 p = vec2((at.x - 0.5) * 1.78, near) * w;
+		p.y += (at.y - near) * 0.345;
 		float k = pow(1.0 - caustic(p * vec2(19.0, 22.0), t), 5.0);
 		// thin wave lines: the ridges of a stretched, drifting noise
 		float a1 = texture(noise, p * vec2(0.55, 2.6) + vec2(t * 0.014, t * 0.03)).r;
@@ -46,11 +53,11 @@ void fragment() {
 		float sun = smoothstep(0.85, 0.1, length((UV - sun_at) * vec2(1.0, 1.5)));
 		float sparkle = smoothstep(1.91, 1.97, s1 + s2 + sun * 0.05) * max(sun, stars * 0.65);
 		// the reflection, broken up by the small waves
-		vec2 ruv = UV;
-		ruv.x += (sin(UV.y * 150.0 + TIME * 2.3) * 0.0016 + sin(UV.y * 71.0 - TIME * 1.4) * 0.0022) * (0.5 + a1);
-		ruv.y += sin(UV.x * 90.0 + TIME * 1.7) * 0.001;
+		vec2 ruv = bay;
+		ruv.x += (sin(at.y * 150.0 + TIME * 2.3) * 0.0016 + sin(at.y * 71.0 - TIME * 1.4) * 0.0022) * (0.5 + a1);
+		ruv.y += sin(at.x * 90.0 + TIME * 1.7) * 0.001;
 		vec4 r = texture(reflection, ruv);
-		float ra = r.a * mirror * water;
+		float ra = r.a * mirror * water * (1.0 - sea);
 		// the light on top of it
 		float a = (k * 0.5 * (1.0 - depth * 0.8) + lines * 0.11) * gain;
 		float g = sparkle * 0.5 * gain + sun * sun_glow;

@@ -28,14 +28,6 @@ func _init(main) -> void:
 func build_hud() -> void:
 	pill = PanelContainer.new()
 	pill.add_theme_stylebox_override("panel", m.pill_box(false, 12, 5))
-	pill.anchor_left = 1.0
-	pill.anchor_right = 1.0
-	pill.anchor_top = 1.0
-	pill.anchor_bottom = 1.0
-	pill.offset_right = -112
-	pill.offset_top = -170
-	pill.offset_bottom = -135
-	pill.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	pill.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	pill.gui_input.connect(func(e):
 		if e is InputEventMouseButton and e.pressed:
@@ -50,8 +42,7 @@ func build_hud() -> void:
 	h.add_child(_pill_title)
 	pill.add_child(h)
 	pill.visible = false
-	m.add_child(pill)
-	m.move_child(pill, m.mode_pill.get_index() + 1)          # (under the menus)
+	m.add_side_pill(pill, 0)
 
 
 func _on_track(slug: String) -> void:

@@ -302,7 +302,7 @@ func _on_cast(kind: String, d: Variant) -> void:
 
 func _set_pos(f: Dictionary, d: Dictionary) -> void:
 	if d.has("x") and d.has("y"):
-		f.pos = Vector2(clampf(float(d.x), 0.0, 1920.0), clampf(float(d.y), 0.0, 1080.0))
+		f.pos = Vector2(float(d.x), float(d.y)).clamp(m.stage.WORLD.position, m.stage.WORLD.end)
 
 func _drop(id: String, say: bool) -> void:
 	var f: Dictionary = friends[id]
@@ -333,7 +333,7 @@ func _where(id: String, f: Dictionary) -> Vector2:
 	rng.seed = hash(id + st._biome)
 	for _i in 300:
 		var q: Vector2 = st.boat_pos + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(300.0, 460.0)
-		if q.x > 200 and q.x < 1720 and q.y > 160 and q.y < 920 and st._in_water(q, 0.1):
+		if st.WORLD.grow(-160.0).has_point(q) and st._in_water(q, 0.1):
 			f.beside = q
 			return q
 	return st.boat_pos + Vector2(320, 60)

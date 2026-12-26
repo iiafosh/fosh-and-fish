@@ -152,13 +152,14 @@ func add_xp(amount: int) -> void:
 	while level < MAX_LEVEL and xp_to_next() > 0 and xp >= xp_to_next():
 		xp -= xp_to_next()
 		level += 1
-		var reward := levelup_money(level)
+		var lvl := level                       # (a quest's XP below can raise it again before this one was told)
+		var reward := levelup_money(lvl)
 		money += reward
-		_quest_add("levelups", 1)
-		leveled_up.emit(level, reward)
+		leveled_up.emit(lvl, reward)
 		for b in VFData.BIOME_ORDER:
-			if VFData.BIOMES[b].level == level and level > 1:
+			if VFData.BIOMES[b].level == lvl and lvl > 1:
 				toast.emit("New biome unlocked: %s!" % b, "unlock")
+		_quest_add("levelups", 1)
 
 # ------------------------------------------------------------ multipliers
 func up(id: String) -> int: return int(upgrades.get(id, 0))
@@ -597,6 +598,7 @@ func find_value(casts: float) -> int:
 		each += float(odds[k]) * fish_price(names[k])
 	var r: Dictionary = VFData.RODS[rod]
 	var n := (float(r.min) + float(r.max)) * 0.5 * fish_catch_mult() + boats_owned
+	n *= float(VFData.BIOMES[biome].catch_rate) * float(r.get("biome_mult", {}).get(biome, 1.0))      # (far worlds: fewer fish a cast)
 	return maxi(1, int(round(each * n * sell_mult() * casts)))
 
 func set_catch_mode(m: String) -> void:
@@ -663,7 +665,7 @@ func _open_chest(tier: String) -> Dictionary:
 					var a := int(round((3 + biome_idx * 2) * 7.5 * reward_mult))
 					exotics[k] += a
 					out.items[k] = a
-		else:
+		if out.items.is_empty():               # (too low a level for any of those: never an empty chest)
 			_give_xpmoney(7.5 * reward_mult, out)
 		return out
 	var def := _chest_def(tier)
@@ -817,9 +819,7 @@ func _worker_trip() -> void:
 # ------------------------------------------------------------------ economy
 func inventory_value() -> int:
 	var v := 0.0
-	var trend := trending_fish()           # FishTok: today's trending fish sells for +50%
-	for f in inventory:
-		v += int(inventory[f]) * VFData.FISH[f].price * (TOK_TREND_MULT if f == trend else 1.0)
+	for f in inventory: v += int(inventory[f]) * fish_price(f)
 	return int(round(v * sell_mult()))
 
 func sell_all() -> int:
@@ -852,7 +852,7 @@ func buy_boat() -> String:
 	if level < d.level: return "%s needs level %d." % [b, d.level]
 	if not _spend(d.cost): return "Not enough money."
 	boats_owned += 1
-	toast.emit("Bought the %s! (-0.25s cooldown, +1 fish)" % b, "buy")
+	toast.emit("Bought the %s! (+1 fish a cast, shorter waits, and she's faster)" % b, "buy")
 	changed.emit()
 	check_goals()
 	return ""
@@ -1009,7 +1009,7 @@ func use_personal_booster() -> String:
 
 # ------------------------------------------------------------------ daily
 func daily_ready_in() -> float:
-	return maxf(0.0, daily_last + 86400.0 - Time.get_unix_time_from_system())
+	return maxf(0.0, daily_last + VFData.DAILY_EVERY - Time.get_unix_time_from_system())
 
 func claim_daily() -> Dictionary:
 	if level < VFData.DAILY_LEVEL: return {"error": "Daily unlocks at level %d." % VFData.DAILY_LEVEL}
@@ -1050,7 +1050,7 @@ func _roll_quest_day() -> void:
 		quest_claimed = {}
 	var d := Time.get_date_dict_from_system(true)
 	var wk := "%d-%d" % [d.year, int((Time.get_unix_time_from_system() / 86400.0 + 3) / 7)]
-	if wk != week_key:
+	if wk.get_slice("-", 1) != week_key.get_slice("-", 1):       # (the week's number alone: New Year isn't a new week)
 		week_key = wk
 		week_trips = 0
 		week_hooks = 0
@@ -1063,15 +1063,14 @@ func _quest_add(stat: String, n: int) -> void:
 	quest_progress[stat] = int(quest_progress.get(stat, 0)) + n
 	for q in VFData.QUESTS:
 		if q.stat != stat: continue
-		var claimed := int(quest_claimed.get(q.id, 0))
-		while claimed < q.goals.size() and int(quest_progress[stat]) >= q.goals[claimed]:
-			claimed += 1
+		while int(quest_claimed.get(q.id, 0)) < q.goals.size() and int(quest_progress[stat]) >= q.goals[int(quest_claimed.get(q.id, 0))]:
+			var claimed := int(quest_claimed.get(q.id, 0)) + 1
+			quest_claimed[q.id] = claimed      # (before it pays: its XP can level you up, and that comes back here)
 			var gm := int(maxf(500.0, levelup_money(level)) * 0.5 * claimed)
 			var gx := int(xp_to_next() * 0.03 * claimed)
 			money += gm
 			add_xp(gx)                         # (it used to sit in the bar, over the top, until the next catch)
 			toast.emit("Quest complete: %s %d (+$%s, +%s XP)" % [q.name, q.goals[claimed - 1], fmt(gm), fmt(gx)], "quest")
-		quest_claimed[q.id] = claimed
 	var sq := special_quest()
 	if sq.stat == stat and not quest_claimed.get("special", false) and int(quest_progress[stat]) >= sq.goal:
 		quest_claimed["special"] = true
@@ -1219,7 +1218,7 @@ func _apply(d: Dictionary) -> void:
 	personal_boosters = int(d.personal_boosters); personal_until = float(d.personal_until)
 	stats = _ints(d.stats); quest_day = d.quest_day; quest_progress = _ints(d.quest_progress)
 	quest_claimed = d.quest_claimed; week_key = d.week_key; week_trips = int(d.week_trips)
-	week_hooks = int(d.week_hooks); daily_last = float(d.daily_last); daily_streak = int(d.daily_streak)
+	week_hooks = int(d.week_hooks); daily_last = _not_ahead(d.daily_last); daily_streak = int(d.daily_streak)
 	discovered = _ints(d.get("discovered", {}))
 	_clean_ids()
 	tutorial = int(d.get("tutorial", 0))
@@ -1280,6 +1279,10 @@ func _clean_ids() -> void:
 	boats_owned = clampi(boats_owned, 0, VFData.BOAT_ORDER.size())
 	level = clampi(level, 1, MAX_LEVEL)
 	prestige = maxi(prestige, 0)
+
+## a time that has been. The device's clock was wrong once and it's in the future: now, or what waits for it would wait for years
+func _not_ahead(t) -> float:
+	return minf(float(t), Time.get_unix_time_from_system())
 
 func _ints(src: Dictionary) -> Dictionary:
 	var out := {}
@@ -1797,8 +1800,8 @@ func _tok_apply(t: Dictionary) -> void:
 	for m in t.get("claimed", []): tok_claimed.append(int(m))
 	tok_announced = int(t.get("announced", 0))
 	tok_best_haul = int(t.get("best_haul", 0))
-	tok_last_post = float(t.get("last_post", 0.0))
-	tok_last_flex = float(t.get("last_flex", 0.0))
+	tok_last_post = _not_ahead(t.get("last_post", 0.0))
+	tok_last_flex = _not_ahead(t.get("last_flex", 0.0))
 	tok_ch = {}
 	var c = t.get("ch", {})
 	if typeof(c) == TYPE_DICTIONARY and c.has("day") and c.has("reward"):
@@ -2145,6 +2148,7 @@ func _v1_apply(d: Dictionary) -> void:
 	ev_id = String(d.get("ev_id", ""))
 	if not VFData.EVENTS.has(ev_id): ev_id = ""
 	ev_until = float(d.get("ev_until", 0.0))
+	if ev_id != "": ev_until = minf(ev_until, Time.get_unix_time_from_system() + float(VFData.EVENTS[ev_id].secs))
 	ev_last = String(d.get("ev_last", ""))
 	ev_boss_hp = int(d.get("ev_boss_hp", 0))
 	stars = maxi(0, int(d.get("stars", 0)))

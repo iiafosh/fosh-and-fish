@@ -57,9 +57,10 @@ var toast_box: VBoxContainer
 var fish_btn: Button
 var _hold_btn := false       # FISH button held down
 var _hold_water := false     # finger / mouse held on the water
-var fish_fill: ColorRect
 var sell_btn: Button
-var chips := {}
+var doors := {}             # Shop, Map, Fish Book: the three big buttons, bottom left
+var bait_btn: Button        # what's on the hook (only once you've had bait)
+var side_pills: VBoxContainer   # the small pills beside the cast button: bait, Auto, Relax
 var boost_label: Label
 
 # panel
@@ -76,13 +77,12 @@ var _save_timer := 0.0
 var update_pill: Button
 var xp_ring: Control
 var boost_pill: PanelContainer
-var boost_icon: TextureRect
+var level_pill: PanelContainer
 var cast_ring: Control
 var mode_pill: Button        # Relax / Reel it in! catch mode (next to the cast button)
 var minigame: Control        # vf_minigame.gd while a "Reel it in!" round is on
 var _reel_wait_until := 0    # ticks ms: the line is out in Reel mode, the mini-game opens when it lands
 var top_right: HBoxContainer
-var book_btn: Button
 var phone_btn: Button
 var menu_btn: Button
 var panel_back: Button
@@ -150,6 +150,7 @@ func _ready() -> void:
 		if lvl % 5 == 0: tok_react("level", {"n": lvl, "biome": VF.biome}))
 	stage.night_changed.connect(func(_on): AudioManager.music_place(VF.biome, stage.night_music()))
 	VF.leveled_up.connect(_on_level_up)
+	VF.leveled_up.connect(func(lvl: int, _money: int): _on_unlock_level(lvl))
 	VF.toast.connect(_toast)
 	VF.charms_found.connect(_on_charms_found)
 	VF.chest_found.connect(_on_chest_found)
@@ -210,9 +211,9 @@ func _launcher_closing() -> void:
 func _calm_tick(delta: float) -> void:
 	if "--play-shots" in OS.get_cmdline_user_args() or Backend.RECORDING_FLAGS.any(func(f): return f in OS.get_cmdline_user_args()): return
 	_calm_idle += delta
-	var want := 0.5 if _calm_idle > 7.0 and not overlay.visible and minigame == null else 1.0
+	var want := 0.7 if _calm_idle > 7.0 and not overlay.visible and minigame == null else 1.0
 	_calm_a = move_toward(_calm_a, want, delta * (0.4 if want < 1.0 else 6.0))
-	for n in [hud_col, top_right, gear_box, mode_pill, idle.auto_pill if idle else null]:
+	for n in [hud_col, side_pills]:            # (never the ways to somewhere: people lost the Shop when it faded)
 		if n and is_instance_valid(n): n.modulate.a = _calm_a
 
 func _calm_near_hud(at: Vector2) -> bool:
@@ -507,7 +508,7 @@ func _update_ui_scale() -> void:
 ## 1.1, phones: the top-right pills are just their icons and badges (with their words the top of the screen was busy)
 func _hud_words() -> void:
 	var words: bool = not (is_touch() and compact())
-	for pair in [[book_btn, "Fish Book"], [phone_btn, "Phone"], [menu_btn, "Menu"], [idle.gift_btn if idle else null, "Daily"]]:
+	for pair in [[phone_btn, "Phone"], [menu_btn, "Menu"], [idle.gift_btn if idle else null, "Daily"]]:
 		if pair[0] != null and is_instance_valid(pair[0]): (pair[0] as Button).text = pair[1] if words else ""
 
 func _short_side_dp() -> float:
@@ -751,10 +752,6 @@ func hud_box(radius: int, pad: int, shadow: int, rim := Color(1, 1, 1, 0.3)) -> 
 	if skin.on(): return skin.hud_box(radius, pad, shadow)
 	return sbox(C_LIGHT, radius, 1, rim, pad, shadow)
 
-func _flat(pad := 10, radius := 16) -> StyleBoxFlat:
-	if skin.on(): return skin.hud_box(radius, pad, 8)
-	return sbox(Color(C_PANEL, 0.94), radius, 1, Color("#e3d3b4"), pad, 8)
-
 func _build_hud() -> void:
 	# ---- top-left: who you are + what you have (dark glass = numbers)
 	var col := VBoxContainer.new()
@@ -771,7 +768,7 @@ func _build_hud() -> void:
 	# level: XP ring around the number
 	var lv := PanelContainer.new()
 	lv.add_theme_stylebox_override("panel", pill_box(false, 6, 4))
-	lv.tooltip_text = "Your level. Fish to earn XP."
+	level_pill = lv
 	var lvh := HBoxContainer.new()
 	lvh.add_theme_constant_override("separation", 8)
 	lv.add_child(lvh)
@@ -866,9 +863,9 @@ func _build_hud() -> void:
 	boost_pill.mouse_filter = Control.MOUSE_FILTER_STOP
 	var bh := HBoxContainer.new()
 	bh.add_theme_constant_override("separation", 6)
-	boost_icon = icon(ph("clover"), 14)
-	boost_icon.modulate = Color("#7ef0c6")
-	bh.add_child(boost_icon)
+	var bolt := icon(ph("lightning"), 14)
+	bolt.modulate = Color("#ffcf4a")
+	bh.add_child(bolt)
 	boost_label = lbl("", 12, Color.WHITE)
 	bh.add_child(boost_label)
 	boost_pill.add_child(bh)
@@ -886,9 +883,6 @@ func _build_hud() -> void:
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(tr)
 	top_right = tr
-	book_btn = pill_button("book-open-text", "Fish Book", "Tab")
-	book_btn.pressed.connect(func(): _open_panel("inventory"))
-	tr.add_child(book_btn)
 	phone_btn = pill_button("device-mobile", "Phone", "P")
 	phone_btn.pressed.connect(_open_phone)
 	tr.add_child(phone_btn)
@@ -970,24 +964,20 @@ func _show_card() -> void:
 	_card_tw.tween_property(card, "modulate:a", 0.0, 0.8)
 
 var _bottom: HBoxContainer
-var gear_box: PanelContainer
+var gear_box: HBoxContainer
 
 func _build_dock() -> void:
-	# ---- bottom-left: your gear (rod, bait, biome, pet) in one light pill
-	var gear := PanelContainer.new()
-	gear.add_theme_stylebox_override("panel", hud_box(20, 6, 5))
-	gear_box = gear
-	gear.anchor_top = 1.0
-	gear.anchor_bottom = 1.0
-	gear.offset_left = 14
-	gear.offset_bottom = -12
-	gear.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	add_child(gear)
-	var gh := HBoxContainer.new()
-	gh.add_theme_constant_override("separation", 4)
-	gear.add_child(gh)
-	for key in ["rod", "bait", "biome", "pet"]:
-		gh.add_child(_chip(key))
+	# ---- bottom-left: the three places you go all the time, big, with a picture and a word
+	gear_box = HBoxContainer.new()
+	gear_box.add_theme_constant_override("separation", 8)
+	gear_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gear_box.anchor_top = 1.0
+	gear_box.anchor_bottom = 1.0
+	gear_box.offset_left = 14
+	gear_box.offset_bottom = -14
+	gear_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	add_child(gear_box)
+	for d in DOORS: gear_box.add_child(_door(d[0], d[1], d[2], d[3]))
 	# ---- bottom-centre: sell (only when the hold has fish) + buffs
 	sell_btn = btn("", C_GOLD.lightened(0.1), 16, 0)
 	sell_btn.icon = ph("hand-coins")
@@ -1052,27 +1042,41 @@ func _build_dock() -> void:
 	fish_btn.button_up.connect(func(): _hold_btn = false)
 	fish_btn.tooltip_text = "Cast — or just tap the water. Hold to keep fishing  [Space]"
 	add_child(fish_btn)
-	fish_fill = ColorRect.new()          # kept for compatibility (unused visually)
-	fish_fill.visible = false
-	fish_btn.add_child(fish_fill)
 	cast_ring = Control.new()
 	cast_ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	cast_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cast_ring.draw.connect(_draw_cast_ring)
 	fish_btn.add_child(cast_ring)
-	# ---- catch mode pill, left of the cast button
+	# ---- the small pills left of the cast button, one above the other: what's playing, bait, Auto, the catch mode
+	side_pills = VBoxContainer.new()
+	side_pills.add_theme_constant_override("separation", 6)
+	side_pills.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	side_pills.anchor_left = 1.0
+	side_pills.anchor_right = 1.0
+	side_pills.anchor_top = 1.0
+	side_pills.anchor_bottom = 1.0
+	side_pills.offset_right = -112
+	side_pills.offset_bottom = -39
+	side_pills.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	side_pills.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	add_child(side_pills)
+	bait_btn = pill_button("", "")
+	bait_btn.icon = icon_for("bait", "Worms")
+	bait_btn.add_theme_constant_override("icon_max_width", 24)
+	bait_btn.add_theme_constant_override("h_separation", 6)
+	bait_btn.pressed.connect(func(): AudioManager.play_click(); _open_panel("shop", "Bait"))
+	bait_btn.visible = false
+	add_side_pill(bait_btn)
 	mode_pill = pill_button("hourglass-medium", "Relax")
-	mode_pill.anchor_left = 1.0
-	mode_pill.anchor_right = 1.0
-	mode_pill.anchor_top = 1.0
-	mode_pill.anchor_bottom = 1.0
-	mode_pill.offset_right = -112
-	mode_pill.offset_top = -79
-	mode_pill.offset_bottom = -39
-	mode_pill.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	mode_pill.pressed.connect(func(): _set_catch_mode("relax" if VF.catch_mode == "reel" else "reel"))
-	add_child(mode_pill)
+	add_side_pill(mode_pill)
 	_refresh_mode_pill()
+
+## top: 0 for the highest place in the column
+func add_side_pill(p: Control, at := -1) -> void:
+	p.size_flags_horizontal = Control.SIZE_SHRINK_END
+	side_pills.add_child(p)
+	if at >= 0: side_pills.move_child(p, at)
 
 func _set_catch_mode(m: String) -> void:
 	VF.set_catch_mode(m)
@@ -1110,48 +1114,41 @@ func _draw_cast_ring() -> void:
 		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 640.0)
 		cast_ring.draw_arc(c, r + pulse * 2.0, 0, TAU, 48, Color(1, 1, 1, 0.22 + 0.2 * pulse), 2.5, true)
 
-func _chip(key: String) -> Button:
-	var b := Button.new()
-	b.focus_mode = Control.FOCUS_NONE
-	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.add_theme_stylebox_override("normal", sbox(Color(1, 1, 1, 0), 14, 0, Color.TRANSPARENT, 4))
-	b.add_theme_stylebox_override("hover", sbox(Color("#efe9dc"), 14, 0, Color.TRANSPARENT, 4))
-	b.add_theme_stylebox_override("pressed", sbox(Color("#e6dfd0"), 14, 0, Color.TRANSPARENT, 4))
-	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	b.add_theme_font_size_override("font_size", 11)
-	for k in ["font_color", "font_hover_color", "font_pressed_color"]:
-		b.add_theme_color_override(k, C_MUTED)
-	b.custom_minimum_size = Vector2(56, 58)
+## the places you go all the time: [panel, word, picture (assets/vf/ui/menu), key]
+const DOORS := [["shop", "Shop", "shop", "1"], ["biomes", "Map", "map", "2"], ["inventory", "Fish Book", "fish_book", "Tab"]]
+
+func _door(kind: String, word: String, pic: String, key: String) -> Button:
+	var b := pill_button("", word, key)          # (a pill's colours and its badge)
+	b.icon = icon_for("ui", "menu/" + pic)
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-	b.add_theme_constant_override("icon_max_width", 32)
-	b.clip_text = true
-	b.pressed.connect(_on_chip.bind(key))
-	b.pressed.connect(func(): AudioManager.play_click())
-	chips[key] = b
+	b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	b.add_theme_constant_override("icon_max_width", 58)
+	b.add_theme_constant_override("h_separation", 0)
+	b.add_theme_font_size_override("font_size", 16)
+	if skin.on(): b.add_theme_font_override("font", skin.bold())
+	for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]: b.add_theme_color_override(k, Color.WHITE)
+	for st in ["normal", "hover", "pressed"]:
+		var sb: StyleBoxFlat = b.get_theme_stylebox(st).duplicate()
+		sb.set_corner_radius_all(20)
+		sb.set_content_margin_all(5)
+		b.add_theme_stylebox_override(st, sb)
+	b.custom_minimum_size = Vector2(92, 92)
+	b.pressed.connect(func(): AudioManager.play_click(); _open_panel(kind))
+	doors[kind] = b
 	return b
 
-func _on_chip(key: String) -> void:
-	match key:
-		"rod": _open_panel("shop", "Rods")
-		"bait": _open_panel("shop", "Bait")
-		"biome": _open_panel("biomes")
-		"pet": _open_panel("pets")
-
-func _nav_button(kind: String, text: String) -> Button:
-	var b := btn(text, C_NEUTRAL, 11, 0)
-	match kind:
-		"charms": b.icon = icon_for("charm", "quality")
-		"pets": b.icon = icon_for("pet", "Puffer")
-		"quests": b.icon = icon_for("ui", "daily")
-		"guide": b.icon = icon_for("ui", "quests")
-		_: b.icon = icon_for("ui", kind)
-	b.add_theme_constant_override("icon_max_width", 30)
-	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-	b.custom_minimum_size = Vector2(52, 56)
-	b.pressed.connect(func(): _open_panel(kind))
-	return b
+## something in the Shop you could buy right now and don't have: the next boat, or a better rod
+func _shop_news() -> int:
+	var n := 0
+	var nb: String = VF.next_boat()
+	if nb != "" and VF.level >= VFData.BOATS[nb].level and VF.money >= VFData.BOATS[nb].cost: n += 1
+	var best := 0.0
+	for r in VF.owned_rods: best = maxf(best, float(VFData.RODS[r].get("cost", 0)))
+	for r in VFData.ROD_ORDER:
+		var d: Dictionary = VFData.RODS[r]
+		if not VFData.is_exclusive_rod(r) and not (r in VF.owned_rods) and d.cost > best and d.cost <= VF.money and VF.level >= d.level: n += 1
+	return n
 
 func _build_overlay() -> void:
 	overlay = Control.new()
@@ -1514,27 +1511,19 @@ func _refresh() -> void:
 		exotic_labels[k].text = VF.fmt(VF.exotics.get(k, 0))
 	hooks_label.text = str(VF.hooks)
 	pill_text(wallet_btn, VF.fmt(VF.exotics.gold + VF.exotics.emerald + VF.exotics.lava + VF.exotics.diamond))
-	wallet_btn.visible = VF.level >= 10 or VF.exotics.gold + VF.exotics.emerald + VF.exotics.lava + VF.exotics.diamond > 0
+	wallet_btn.visible = VF.exotics.gold + VF.exotics.emerald + VF.exotics.lava + VF.exotics.diamond + VF.hooks > 0
 	prestige_label.text = "P%d" % VF.prestige
 	prestige_label.visible = VF.prestige > 0
-	var rod_chip: Button = chips.rod
-	rod_chip.icon = icon_for("rod", VF.rod)
-	rod_chip.text = "Shop" if VF.rod_usable() else "Shop (!)"
-	rod_chip.tooltip_text = "%s — %s\nClick to change rods" % [VF.rod, "ready" if VF.rod_usable() else "can't be used in %s!" % VF.biome]
-	var bait_chip: Button = chips.bait
-	bait_chip.icon = icon_for("bait", VF.bait) if VF.has_bait() else icon_for("bait", "Worms")
-	bait_chip.modulate = Color.WHITE if VF.has_bait() else Color(1, 1, 1, 0.6)
-	bait_chip.text = ("×%s" % VF.fmt(VF.bait_stock[VF.bait])) if VF.has_bait() else "No bait"
-	bait_chip.tooltip_text = ("%s: %s left" % [VF.bait, VF.commas(int(VF.bait_stock[VF.bait]))] if VF.has_bait() else "No bait equipped") + "\nClick to buy or change bait"
-	var biome_chip: Button = chips.biome
-	biome_chip.icon = icon_for("ui", "biomes")
-	biome_chip.text = VF.biome
-	biome_chip.tooltip_text = "%s biome • %.2fs cooldown\nClick to travel" % [VF.biome, VF.cooldown()]
-	var pet_chip: Button = chips.pet
-	pet_chip.icon = icon_for("pet", VF.pet if VF.pet != "" else "Puffer")
-	pet_chip.modulate = Color.WHITE if VF.pet != "" else Color(1, 1, 1, 0.5)
-	pet_chip.text = ("Lv %d" % VF.pets[VF.pet].level) if VF.pet != "" else "None"
-	pet_chip.tooltip_text = ("%s (level %d)" % [VF.pet, VF.pets[VF.pet].level]) if VF.pet != "" else "No pet yet — 1 in 10,000 casts"
+	level_pill.tooltip_text = "Your level. Fish to earn XP." + ("\nBeginner's Luck: ×%.1f XP until level %d" % [VF.beginner_mult(), VFData.BEGINNER_END] if VF.beginner_mult() > 1.0 else "")
+	pill_badge(doors.shop, _shop_news() if VF.tutorial >= 99 else 0)
+	doors.shop.tooltip_text = "Rods, bait, boats and more  [1]" + ("" if VF.rod_usable() else "\nYour rod doesn't work in %s!" % VF.biome)
+	doors.biomes.tooltip_text = "You're in %s. Travel to other waters  [2]" % VF.biome
+	bait_btn.visible = VF.has_bait() or VF.bait_stock.values().any(func(n): return int(n) > 0) or int(VF.stats.get("bait_casts", 0)) > 0
+	bait_btn.icon = icon_for("bait", VF.bait) if VF.has_bait() else icon_for("bait", "Worms")
+	bait_btn.text = ("×%s" % VF.fmt(VF.bait_stock[VF.bait])) if VF.has_bait() else "No bait"
+	bait_btn.tooltip_text = ("%s: %s left" % [VF.bait, VF.commas(int(VF.bait_stock[VF.bait]))] if VF.has_bait() else "No bait on the hook") + "\nClick to buy or change bait"
+	mode_pill.visible = VF.tutorial >= 99           # (one thing at a time)
+	phone_btn.visible = unlocked("phone")
 	_refresh_goal()
 	_apply_biome()
 	stage.set_rod(VF.rod)
@@ -1612,9 +1601,6 @@ func _refresh_boosts() -> void:
 		if VF.is_boost_active(k):
 			names.append(k.capitalize())
 			tips.append("%s boost: %s left" % [k.capitalize(), _clock(VF.boost_left(k))])
-	if VF.beginner_mult() > 1.0:
-		names.append("Beginner's Luck ×%.1f XP" % VF.beginner_mult())
-		tips.append("Beginner's Luck: extra XP for new fishers, fades out by level %d" % VFData.BEGINNER_END)
 	if Time.get_unix_time_from_system() < VF.personal_until:
 		names.append("Personal")
 		tips.append("Personal booster: %s left" % _clock(VF.personal_until - Time.get_unix_time_from_system()))
@@ -1626,8 +1612,6 @@ func _refresh_boosts() -> void:
 		tips.append("Shiny Lure: shiny fish 3x as often for %d more catches" % VF.shiny_lure)
 	boost_label.text = "  ·  ".join(names)
 	boost_pill.visible = not names.is_empty()
-	boost_icon.texture = ph("clover") if names.size() == 1 and VF.beginner_mult() > 1.0 else ph("lightning")
-	boost_icon.modulate = Color("#7ef0c6") if boost_icon.texture == ph("clover") else Color("#ffcf4a")
 	boost_label.tooltip_text = "
 ".join(tips) if tips else "Average fish per cast with your current setup"
 	boost_label.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -1643,7 +1627,7 @@ func _avg_fish() -> float:
 
 # ================================================================= panels
 const PANEL_TABS := {
-	"shop": ["Rods", "Bait", "Boats", "Boosts", "Fleet", "Upgrades", "Special", "League", "Hats", "Pearls"],
+	"shop": ["Rods", "Bait", "Boats", "Fleet", "Upgrades", "Boosts", "Hats", "Pearls"],
 	"events": ["Events", "Event Shop"],
 	"inventory": ["Fish", "Finds", "Shiny", "Event fish", "Aquarium"],
 	"prestige": ["Prestige", "Shop", "Guide"],
@@ -1659,6 +1643,7 @@ var store_tab := "Pearl Shop"
 ## goals, hotkeys, the launcher) land in the right place. -> [kind, tab]
 func _panel_home(kind: String, tab: String) -> Array:
 	match kind:
+		"shop": if tab in ["Special", "League"]: return ["shop", "Upgrades"]
 		"boosts": return ["shop", "Boosts"]
 		"fleet": return ["shop", "Fleet"]
 		"store":
@@ -1668,6 +1653,45 @@ func _panel_home(kind: String, tab: String) -> Array:
 		"aquarium": return ["inventory", "Aquarium"]
 		"account": return ["leaderboard", "Top fishers"] if tab == "Leaderboard" else ["account", "Account"]
 	return [kind, tab]
+
+## Places turn up one at a time, so a newcomer has a handful of things to look at and not thirty. (Only hidden from the
+## Menu, the top row and the Shop's tabs: a link, a goal or a key still opens them.) -> [level, news title, news text]
+const UNLOCKS := {
+	"quests": [3, "", ""],                    # (vf_idle_ui.gd has the news for this one, and for Fleet)
+	"phone": [4, "Your phone buzzed!", "It's FishTok. It's always FishTok. Tap Phone, top right"],
+	"Fleet": [5, "", ""],
+	"achievements": [6, "Achievements!", "Goals, jokes and a few Pearls: they're in the Menu"],
+	"Hats": [7, "Hats!", "The Shop sells hats now. They do nothing. You need one"],
+	"Upgrades": [10, "", ""],
+	"Boosts": [10, "", ""],
+	"events": [10, "Events!", "Something odd happens every 10 minutes of fishing: see the Menu"],
+	"derby": [12, "The Fishing Derby!", "3 minutes, same rules for everyone. It's in the Menu"],
+	"Pearls": [15, "", ""],
+	"charms": [20, "Charms!", "Good chests have charms in them now: see the Menu"],
+	"pets": [25, "", ""],
+	"prestige": [30, "Prestige", "One day you can start over, stronger. The Menu says how"],
+}
+
+func unlocked(what: String) -> bool:
+	if not UNLOCKS.has(what) or VF.prestige > 0 or VF.level >= int(UNLOCKS[what][0]): return true
+	match what:                                   # (or you already have some)
+		"pets": return not VF.pets.is_empty()
+		"Pearls": return VF.pearls > 0
+		"events": return VF.stars > 0
+		"Boosts": return VF.exotics.gold + VF.exotics.emerald > 0
+	return false
+
+## a new place: say so once, on the way up
+func _on_unlock_level(lvl: int) -> void:
+	if VF.prestige > 0: return
+	for k in UNLOCKS:
+		var u: Array = UNLOCKS[k]
+		if int(u[0]) != lvl or u[1] == "": continue
+		var pic: Texture2D = icon_for("ui", "menu/" + skin.ICONS[k]) if skin.ICONS.has(k) else ph("device-mobile" if k == "phone" else "storefront")
+		_banner(u[1], u[2], pic, MENU_COLORS.get(k, C_TEAL))
+
+func _tabs_of(kind: String) -> Array:
+	return PANEL_TABS[kind].filter(func(t): return kind != "shop" or t == _panel_tab or unlocked(t))
 
 func _open_panel(kind: String, tab: String = "") -> void:
 	var home: Array = _panel_home(kind, tab)
@@ -1704,7 +1728,7 @@ func _render_panel() -> void:
 	skin.frame()
 	var new_look: bool = skin.on()
 	if PANEL_TABS.has(_panel_kind):
-		var tabs: Array = PANEL_TABS[_panel_kind]
+		var tabs: Array = _tabs_of(_panel_kind)
 		var font: Font = get_theme_default_font()
 		var widths := tabs.map(func(t): return maxf(86.0, font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 16.0) + 2.0)
 		if new_look: widths = tabs.map(func(t): return maxf(92.0, skin.bold().get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 28.0) + 8.0)
@@ -1927,11 +1951,19 @@ func _panel_shop() -> void:
 			collect.tab_hats()
 		"Rods":
 			var g := _grid(2)
+			var later := 0                                 # (rods for a much higher level: just how many)
+			var ahead := 0
 			for r in VFData.ROD_ORDER:
 				var d: Dictionary = VFData.RODS[r]
-				var desc := "%d-%d fish • %s%% treasure%s\nreel %d/10 • %s" % [d.min, d.max, str(snappedf(d.tc * 100.0, 0.1)),
-					(" • +%d%% TQ" % int(d.tq * 100)) if d.tq > 0 else "", int(round(VFData.rod_reel_power(r) * 10.0)),
-					", ".join(d.biomes) if d.biomes.size() < 7 else "All biomes"]
+				if not (r in VF.owned_rods):
+					if VFData.is_exclusive_rod(r) and not unlocked("Pearls"): continue
+					if VF.level < d.level or (not VFData.is_exclusive_rod(r) and d.cost > VF.money): ahead += 1
+					if ahead > 4 and VF.prestige == 0:
+						later += 1
+						continue
+				var desc := "%d to %d fish a cast\n%s" % [d.min, d.max, "Works everywhere" if d.biomes.size() >= 7 else "For: " + ", ".join(d.biomes)]
+				if d.tc > 0.05: desc += "\nMore treasure (%s%%)" % str(snappedf(d.tc * 100.0, 0.1))
+				if VF.catch_mode == "reel": desc += "\nReel power %d of 10" % int(round(VFData.rod_reel_power(r) * 10.0))
 				var right: Control
 				if r in VF.owned_rods:
 					right = _act("Equipped" if VF.rod == r else "Equip", C_GOOD if VF.rod == r else Color("#2f8f9e"),
@@ -1946,12 +1978,16 @@ func _panel_shop() -> void:
 				else:
 					right = _act("Buy %s" % money_str(d.cost), Color("#3fae6a"), func(): return VF.buy_rod(r), VF.money >= d.cost)
 				_add_to(g, _card(icon_for("rod", r), r, desc, right, VF.level < d.level and not (r in VF.owned_rods)))
+			if later > 0: panel_body.add_child(_quiet("%d more rods when you're further along" % later))
 		"Bait":
 			var g := _grid(2)
+			var closed := 0
 			for b in VFData.BAIT_ORDER:
 				var d: Dictionary = VFData.BAITS[b]
 				var box := VBoxContainer.new()
 				var locked: bool = VF.level < d.level
+				if locked: closed += 1
+				if closed > 2 and VF.prestige == 0 and int(VF.bait_stock.get(b, 0)) == 0: continue
 				if locked:
 					box.add_child(lbl("Level %d" % d.level, 14, C_MUTED))
 				else:
@@ -1966,9 +2002,12 @@ func _panel_shop() -> void:
 					box.add_child(eq)
 				_add_to(g, _card(icon_for("bait", b), "%s  (×%s)" % [b, VF.fmt(VF.bait_stock.get(b, 0))], "%s\n%s" % [d.desc, _bait_fx(d)], box, locked))
 		"Boats":
-			panel_body.add_child(lbl("Every boat: -0.25s cooldown and +1 fish per cast. Bought in order. Owned: %d/17" % VF.boats_owned, 14, C_MUTED))
+			panel_body.add_child(_quiet("Every boat: +1 fish a cast, a quarter second less to wait, and it sails faster. You have %d of %d." % [VF.boats_owned, VFData.BOAT_ORDER.size()]))
 			var g := _grid(2)
-			for i in VFData.BOAT_ORDER.size():
+			# the one you can buy first, then the next two, then the ones you have
+			var order: Array = range(VF.boats_owned, mini(VF.boats_owned + 3, VFData.BOAT_ORDER.size()))
+			order.append_array(range(VF.boats_owned - 1, -1, -1))
+			for i in order:
 				var b: String = VFData.BOAT_ORDER[i]
 				var d: Dictionary = VFData.BOATS[b]
 				var right: Control
@@ -1977,7 +2016,7 @@ func _panel_shop() -> void:
 					right = lbl("Level %d" % d.level, 14, C_MUTED) if VF.level < d.level else \
 						_act("Buy %s" % money_str(d.cost), Color("#3fae6a"), func(): return VF.buy_boat(), VF.money >= d.cost)
 				else: right = lbl(money_str(d.cost), 14, C_MUTED)
-				_add_to(g, _card(icon_for("boat", b), b, "Tier %d • Level %d" % [i + 1, d.level], right, i > VF.boats_owned, 80))
+				_add_to(g, _card(icon_for("boat", b), b, "Boat number %d" % (i + 1), right, i > VF.boats_owned, 80))
 		"Upgrades":
 			var g := _grid(2)
 			for id in VFData.UPGRADE_ORDER:
@@ -1985,29 +2024,42 @@ func _panel_shop() -> void:
 				var c: int = VF.upgrade_cost(id)
 				var right: Control = lbl("MAX", 15, C_GOLD) if c < 0 else _act(money_str(c), Color("#3fae6a"), func(): return VF.buy_upgrade(id), VF.money >= c)
 				_add_to(g, _card(null, "%s  %d/%d" % [d.name, VF.up(id), d.max], d.desc, right))
-		"Special":
-			if VF.level < 50:
-				panel_body.add_child(lbl("The Special Shop opens at level 50 (Volcanic biome).", 15, C_MUTED))
-			var g := _grid(2)
-			for id in VFData.SPECIAL_ORDER:
-				var d: Dictionary = VFData.SPECIALS[id]
-				var c: int = VF.special_cost(id)
-				var right: Control
-				if VF.level < d.level: right = lbl("Level %d" % d.level, 14, C_MUTED)
-				elif c < 0: right = lbl("MAX", 15, C_GOLD)
-				else:
-					right = _act("%d %s" % [c, VFData.EXOTICS[d.cur].name.split(" ")[0]], Color("#3fae6a"), func(): return VF.buy_special(id), VF.exotics[d.cur] >= c)
-				_add_to(g, _card(icon_for("exotic", d.cur), "%s  %d/%d" % [d.name, VF.sp(id), d.max], d.desc, right, VF.level < d.level, 48))
-		"League":
-			var league_note := lbl("Hooks come from the daily league quest (+10) and weekly trip milestones (+10 per 500 trips, max 100/week). League upgrades never reset.", 13, C_MUTED)
-			league_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART       # (one long line would make the whole panel that wide)
-			panel_body.add_child(league_note)
-			var g := _grid(2)
-			for id in VFData.LEAGUE_ORDER:
-				var d: Dictionary = VFData.LEAGUE[id]
-				var c: int = VF.league_cost(id)
-				var right: Control = lbl("MAX", 15, C_GOLD) if c < 0 else _act("%d Hooks" % c, Color("#3fae6a"), func(): return VF.buy_league(id), VF.hooks >= c)
-				_add_to(g, _card(icon_for("ui", "hooks"), "%s  %d/%d" % [d.name, VF.lg(id), d.costs.size()], d.desc, right, false, 44))
+			if VF.level >= 50 or VF.prestige > 0: _shop_special()
+			if VF.hooks > 0 or VF.level >= 50 or VF.prestige > 0: _shop_league()
+
+func _quiet(text: String) -> Label:
+	var l := lbl(text, 14, C_MUTED)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART       # (one long line would make the whole panel that wide)
+	return l
+
+func _heading(text: String) -> void:
+	var l := lbl(text, 20)
+	if skin.on(): l.add_theme_font_override("font", skin.bold())
+	panel_body.add_child(l)
+
+## the Upgrades tab goes on: what exotic fish buy, and what Hooks buy
+func _shop_special() -> void:
+	_heading("For exotic fish")
+	var g := _grid(2)
+	for id in VFData.SPECIAL_ORDER:
+		var d: Dictionary = VFData.SPECIALS[id]
+		var c: int = VF.special_cost(id)
+		var right: Control
+		if VF.level < d.level: right = lbl("Level %d" % d.level, 14, C_MUTED)
+		elif c < 0: right = lbl("MAX", 15, C_GOLD)
+		else:
+			right = _act("%d %s" % [c, VFData.EXOTICS[d.cur].name.split(" ")[0]], Color("#3fae6a"), func(): return VF.buy_special(id), VF.exotics[d.cur] >= c)
+		_add_to(g, _card(icon_for("exotic", d.cur), "%s  %d/%d" % [d.name, VF.sp(id), d.max], d.desc, right, VF.level < d.level, 48))
+
+func _shop_league() -> void:
+	_heading("For Hooks")
+	panel_body.add_child(_quiet("Hooks come from the daily league quest (+10) and from fishing (+10 every 500 trips, up to 100 a week). These upgrades never reset."))
+	var g := _grid(2)
+	for id in VFData.LEAGUE_ORDER:
+		var d: Dictionary = VFData.LEAGUE[id]
+		var c: int = VF.league_cost(id)
+		var right: Control = lbl("MAX", 15, C_GOLD) if c < 0 else _act("%d Hooks" % c, Color("#3fae6a"), func(): return VF.buy_league(id), VF.hooks >= c)
+		_add_to(g, _card(icon_for("ui", "hooks"), "%s  %d/%d" % [d.name, VF.lg(id), d.costs.size()], d.desc, right, false, 44))
 
 func _bait_fx(d: Dictionary) -> String:
 	var bits := []
@@ -2333,6 +2385,10 @@ func _check_capture() -> void:
 		var bt = load("res://scripts/net/backend_test.gd").new()
 		await bt.run(self, dir)
 		get_tree().quit(1 if bt.fails > 0 else 0)
+		return
+	if "--sea-test" in OS.get_cmdline_user_args():
+		await sail.sea_test(dir)
+		get_tree().quit()
 		return
 	if "--sail-test" in OS.get_cmdline_user_args():
 		# steer with keys and a drag, cast from the new spot, sail through lanes, Map travel,
@@ -2887,9 +2943,8 @@ func _boats_test(dir: String) -> void:
 	_veteran("River")
 	VF.tutorial = 99
 	_close_panel()
-	for n in [card, sell_btn, fish_btn, mode_pill, top_right, hud_col, boost_pill, chips.rod.get_parent().get_parent()]:
+	for n in [card, sell_btn, fish_btn, side_pills, top_right, hud_col, gear_box]:
 		n.visible = false
-	idle.auto_pill.visible = false
 	for b in VFData.BOAT_ORDER:
 		VF.boats_owned = VFData.BOAT_ORDER.find(b) + 1
 		_apply_biome()
@@ -2956,7 +3011,7 @@ func _catch_test(_dir: String) -> void:
 	VF.tutorial = 99
 	_close_panel()
 	_apply_biome()
-	for n in [card, sell_btn, fish_btn, mode_pill, top_right, hud_col, boost_pill, chips.rod.get_parent().get_parent()]:
+	for n in [card, sell_btn, fish_btn, side_pills, top_right, hud_col, gear_box]:
 		n.visible = false
 	await _wait(1.0)
 	var fishes: Array = VFData.BIOMES["River"].fish
@@ -3358,9 +3413,9 @@ var _coach_t := 0.0
 const COACH_TEXT := {
 	0: "Tap the water to cast your line!",
 	1: "Nice catch! Your fish are in the hold.\nTap SELL to turn them into money.",
-	2: "Now visit the fish shop to spend it —\ntap the merchant on the island.",
+	2: "You have money! Spend it:\ntap SHOP.",
 	3: "Better rods catch more and rarer fish.\nSave $500 for the Improved Rod, then come back!",
-	4: "Your goals live here — finish them for rewards.\nThe full guide is in the Menu. Happy fishing!",
+	4: "Your next goal is always here.\nFinish it for a reward. Happy fishing!",
 }
 const COACH_FIRST_ROUND := "Hold %s:\nthe net goes up.\nLet go: it sinks.\nKeep the fish inside!"
 var _coach_first := false                    # the bubble's on the first round of the mini-game
@@ -3411,8 +3466,7 @@ func _coach_target() -> Vector2:
 	match VF.tutorial:
 		0: return stage.bobber_screen()
 		1: return sell_btn.get_global_rect().get_center() + Vector2(0, -sell_btn.size.y * 0.5)
-		2:
-			if stage.merchant: return stage.to_screen(stage.merchant.position + stage.merchant.size * Vector2(0.5, 0.15))
+		2: return doors.shop.get_global_rect().get_center() + Vector2(0, -doors.shop.size.y * 0.5)
 		3: return overlay.get_global_rect().get_center() + Vector2(0, -240)
 		4: return goal_box.get_global_rect().get_center() + Vector2(0, goal_box.size.y * 0.5)
 	return size * 0.5
@@ -3432,7 +3486,7 @@ func _process_coach(delta: float) -> void:
 	var tgt := _coach_target()
 	var vs := size
 	var bs := _coach_bubble.size
-	var below := VF.tutorial in [2, 4]
+	var below := VF.tutorial == 4
 	var bp := tgt + (Vector2(-bs.x * 0.5, 46) if below else Vector2(-bs.x * 0.5, -bs.y - 58))
 	if VF.tutorial == 3: bp = Vector2((vs.x - bs.x) * 0.5, vs.y if skin.on() else 8.0)        # over the foot of the shop panel (its top has the wooden sign)
 	if first: bp = tgt - Vector2(bs.x + 54.0, bs.y * 0.5)            # beside the card, its arrow on the net
@@ -3447,7 +3501,7 @@ func _draw_coach() -> void:
 	var tgt := _coach_target()
 	var bob := sin(_coach_t * 5.0) * 7.0
 	# the arrow points down at the target, up if the bubble is below it, sideways at the net in the first round
-	var d := Vector2.RIGHT if first else (Vector2.UP if VF.tutorial in [2, 4] else Vector2.DOWN)
+	var d := Vector2.RIGHT if first else (Vector2.UP if VF.tutorial == 4 else Vector2.DOWN)
 	var tip := tgt - d * (12.0 + bob)
 	var base := tip - d * 34.0
 	var side := d.orthogonal() * 20.0
@@ -3905,15 +3959,13 @@ const MENU_TILES := [      # [panel, name, icon, key, what it is]
 	["biomes", "Map", "map-trifold", "2", "Travel to other waters"],
 	["inventory", "Fish Book", "book-open-text", "Tab", "Your hold, your collection and the aquarium"],
 	["story", "Story", "book-bookmark", "", "How a fisherman got hooked, one water at a time"],
-	["charms", "Charms", "sparkle", "4", "Boosts from chests that last until you prestige"],
-	["quests", "Quests", "target", "7", "Quests, the daily calendar and the spin"],
-	["leaderboard", "Leaderboard", "ranking", "L", "The top fishers, and this week's Derby"],
-	["derby", "Derby", "trophy", "", "3 minutes, one board for all"],
 	["party", "Friends", "sailboat", "", "Fish together, live"],
+	["quests", "Quests", "target", "7", "Quests, the daily calendar and the spin"],
+	["derby", "Derby", "trophy", "", "3 minutes, one board for all"],
 	["events", "Events", "confetti", "", "What's on, and the Event Shop"],
+	["charms", "Charms", "sparkle", "4", "Boosts from chests that last until you prestige"],
 	["prestige", "Prestige", "crown", "8", "Start over, stronger"],
 	["pets", "Pets", "paw-print", "5", "Companions with buffs"],
-	["stats", "Buffs", "chart-bar", "9", "Your multipliers and odds"],
 	["achievements", "Achievements", "medal", "", "Goals, jokes and a few Pearls"],
 	["wanted", "Wanted", "target", "", "Gerald, and the bounty"],
 ]
@@ -3921,6 +3973,8 @@ const MENU_MORE := [       # the small row: [panel, name, icon, key]
 	["guide", "Guide", "question", "G"],
 	["settings", "Settings", "gear-six", "O"],
 	["account", "Account", "user-circle", ""],
+	["leaderboard", "Leaderboard", "ranking", "L"],
+	["stats", "Buffs", "chart-bar", "9"],
 	["radio", "Radio", "music-notes", ""],
 	["update", "Updates", "arrow-circle-up", ""],
 ]
@@ -3962,7 +4016,15 @@ func _panel_menu() -> void:
 	panel_body.add_child(g)
 	for t in MENU_TILES:
 		if t[0] == "wanted" and not VF.gerald_info().met: continue        # (he hasn't turned up yet)
+		if not unlocked(t[0]): continue
 		g.add_child(_menu_tile(t[0], t[1], t[2], t[3], t[4]))
+	# one thing to look forward to
+	for t in MENU_TILES:
+		if not unlocked(t[0]):
+			var next := _quiet("Next in here: %s, at level %d" % [t[1], UNLOCKS[t[0]][0]])
+			next.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			panel_body.add_child(next)
+			break
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 4
 	panel_body.add_child(gap)
@@ -3972,6 +4034,7 @@ func _panel_menu() -> void:
 	more.alignment = FlowContainer.ALIGNMENT_CENTER
 	for t in MENU_MORE:
 		var note: Array = _menu_note(t[0])
+		if t[0] == "update" and note.is_empty(): continue                 # (Settings has its button too)
 		var b := pill_button(t[2], t[1] + ("  ·  " + String(note[0]) if not note.is_empty() else ""), t[3], true)
 		if not note.is_empty() and note[1] != C_MUTED:
 			for k in ["font_color", "font_hover_color", "icon_normal_color", "icon_hover_color"]: b.add_theme_color_override(k, note[1])

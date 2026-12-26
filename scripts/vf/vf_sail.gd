@@ -1,6 +1,7 @@
 extends Control
-## Sailing: steer the boat around the biome scene and sail through the sea lanes
-## at the screen edges to the previous / next biome (VFData.BIOME_ORDER).
+## Sailing: steer the boat around the biome's sea (the bay, its coast and the open water with
+## the islands, vf_stage.WORLD) and off its left / right edge to the previous / next biome
+## (VFData.BIOME_ORDER). Hold a straight course and the boat gets up to full speed.
 ##   desktop: WASD / arrow keys        mouse & touch: press on the boat and drag
 ##
 ## A press anywhere else still casts (vf_main._unhandled_input). Presses that start
@@ -11,13 +12,16 @@ extends Control
 ## draws the wipe between biomes, the lane signs and the one-time "how to sail" hint.
 
 const SCENE := Vector2(1920, 1080)
-const MAX_SPEED := 340.0        # scene px / s
-const ACCEL := 640.0            # scene px / s²
-const COAST := 1.4              # water drag per second once you let go
+const END_LINES := ["That's the end of the map. I checked.", "Nothing out there but more water.", "The map says 'here be nothing'.", "My sandwich is back that way."]
+const MAX_SPEED := 360.0        # scene px / s
+const BOAT_SPEED := 9.0         # each better boat is this much faster
+const FULL_AHEAD := 0.4         # and on a straight course it gets this much faster still, after a second or two
+const ACCEL := 460.0            # scene px / s²
+const COAST := 1.0              # water drag per second once you let go
 const GRAB_MARGIN := 28.0       # scene px around the hull that still grabs the boat
 const DEPTH := 0.3              # water depth (mask green) the hull outline needs
 const HULL_MARGIN := 24.0       # clearance around the hull (scene px): keeps it off the foam line and docks
-const WAKE_LIFE := 1.3
+const WAKE_LIFE := 1.7
 const LANE_PREF_Y := 0.645      # lanes prefer the authored boat height (clear of the HUD corners)
 const TILT := 0.82              # depth on screen is squeezed by the camera's angle (sin 55 degrees)
 
@@ -27,12 +31,17 @@ var vel := Vector2.ZERO         # scene px / s
 var dragging := false
 var _grab := Vector2.ZERO       # where the finger holds the boat, relative to the boat (scene px)
 var _drag_to := Vector2.ZERO    # finger position (scene px)
+var _drag_at := Vector2.ZERO    # the same on the screen (the view moves under the finger)
 var state := "idle"             # idle | leaving | arriving
 var _dir := 1                   # voyage direction: +1 right / next biome, -1 left / previous
 var _arrive_to := Vector2.ZERO
 var lanes := {}                 # side (-1 left, 1 right) -> {"biome", "y"}
-var vis := Rect2()              # the part of the scene that's on screen (scene px)
+var vis := Rect2()              # where there's sea to sail on (scene px)
 var _lanes_vis := Rect2()
+var _run := 0.0                 # 0 .. 1: how much of FULL_AHEAD it has picked up
+var _turn_v := 0.0              # how fast the bow is swinging, degrees / s
+var _end_t := -100.0
+var _marks := {}                # what the arrows at the screen's edge point to: name -> its pill
 var layer: Control              # scene-space layer just under the boat: wake + lane chevrons
 var _wake: Array = []
 var _wake_acc := 0.0
@@ -87,11 +96,7 @@ func _ready() -> void:
 
 # ================================================================ geometry
 func _update_vis() -> void:
-	var s: float = stage.root.scale.x
-	if s <= 0.0 or stage.size.x <= 0.0:
-		vis = Rect2()
-		return
-	vis = Rect2(-stage.root.position / s, stage.size / s).intersection(Rect2(Vector2.ZERO, SCENE))
+	vis = stage.WORLD if stage.size.x > 0.0 else Rect2()
 
 ## the hull as an ellipse: centre relative to the boat's pivot (facing right) and radii, for the angle it's
 ## showing. 0 is the side view: screen limits and sea lanes go by that one, so they don't move as it turns.
@@ -107,13 +112,13 @@ func _hull_center(p: Vector2, f: float) -> Vector2:
 	var c: Vector2 = _hull().c
 	return p + Vector2(c.x * f, c.y)
 
-## where the boat's centre may go: on screen, with most of the hull visible
+## where the boat's centre may go
 func _limits() -> Rect2:
 	var r: Vector2 = _hull(0).r
 	var x0 := vis.position.x + r.x * 0.5
 	var x1 := vis.end.x - r.x * 0.5
 	var y0 := vis.position.y + r.y + 40.0
-	var y1 := vis.end.y - r.y * 0.6
+	var y1 := vis.end.y - r.y * 0.6 - 90.0            # (clear of the buttons along the bottom)
 	return Rect2(x0, y0, maxf(1.0, x1 - x0), maxf(1.0, y1 - y0))
 
 ## 0 = the boat fits here; otherwise how badly it doesn't (moves may never make it worse)
@@ -295,13 +300,62 @@ func _place_signs(delta: float) -> void:
 		var lane: Dictionary = lanes[side]
 		var sz := p.get_combined_minimum_size()
 		p.size = sz
-		var at: Vector2 = stage.to_screen(Vector2(_edge_x(side), float(lane.y) - r.y - 64.0))
+		var seen: Rect2 = stage.view                     # (you can sail out anywhere along the edge: the sign comes along)
+		var lane_y := clampf(float(lane.y) - r.y - 64.0, seen.position.y + seen.size.y * 0.3, seen.position.y + seen.size.y * 0.7)
+		var at: Vector2 = stage.to_screen(Vector2(_edge_x(side), lane_y))
 		var x := at.x - sz.x - 16.0 if side > 0 else at.x + 16.0
 		p.position = Vector2(x, at.y - sz.y * 0.5 + sin(_t * 1.7 + side) * 2.0).round()
 		# brighter when you sail close, hidden mid-voyage
 		var near := 1.0 - clampf(absf(stage.boat_pos.x - _edge_x(side)) / 900.0, 0.0, 1.0)
-		var want := (0.82 + 0.18 * near) if state == "idle" else 0.0
+		var want := (0.82 + 0.18 * near) if state == "idle" and seen.grow(40.0).has_point(Vector2(_edge_x(side), seen.get_center().y)) else 0.0
 		p.modulate.a = move_toward(p.modulate.a, want, delta * 4.0)
+
+# ================================================================= arrows
+## what's worth sailing to but off the screen: a pill near the edge with an arrow. A tap on "Shop" opens the shop.
+func _place_marks(delta: float) -> void:
+	var shop: Rect2 = stage._shop_rect()
+	_mark("shop", "Shop", "storefront", shop.get_center(), shop.size.x > 0.0 and not stage.view.has_point(Vector2(shop.get_center().x, shop.end.y)), delta)
+	var spot := Vector2.INF
+	if main.world != null and not main.world.spots.is_empty() and main.world.spots[0].gone < 0.0: spot = main.world.spots[0].pos
+	_mark("spot", "Fish here!", "fish", spot, spot != Vector2.INF and not stage.view.grow(-30.0).has_point(spot), delta)
+
+func _mark(id: String, text: String, pic: String, to: Vector2, on: bool, delta: float) -> void:
+	on = on and state == "idle" and VF.tutorial >= 99 and not main.overlay.visible
+	var p: PanelContainer = _marks.get(id)
+	if p == null:
+		if not on: return
+		p = PanelContainer.new()
+		p.add_theme_stylebox_override("panel", main.pill_box(true, 12, 6))
+		p.mouse_filter = Control.MOUSE_FILTER_STOP if id == "shop" else Control.MOUSE_FILTER_IGNORE
+		if id == "shop":
+			p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			p.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: main._open_panel("shop"))
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 6)
+		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var ic: TextureRect = main.icon(main.ph(pic), 18)
+		ic.modulate = main.C_TEAL
+		h.add_child(ic)
+		h.add_child(main.lbl(text, 14, main.C_TEXT))
+		var arrow: TextureRect = main.icon(main.ph("arrow-right"), 16)
+		arrow.name = "Arrow"
+		arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		arrow.pivot_offset = Vector2(8, 8)
+		arrow.modulate = main.C_TEAL
+		h.add_child(arrow)
+		p.add_child(h)
+		p.modulate.a = 0.0
+		add_child(p)
+		_marks[id] = p
+	p.modulate.a = move_toward(p.modulate.a, 1.0 if on else 0.0, delta * 4.0)
+	p.visible = p.modulate.a > 0.0
+	if not on: return
+	var from := size * 0.5
+	var dir: Vector2 = (stage.to_screen(to) - from).normalized()
+	var sz := p.get_combined_minimum_size()
+	p.size = sz
+	p.position = (from + dir * size * Vector2(0.27, 0.36) - sz * 0.5).round()
+	(p.find_child("Arrow", true, false) as Control).rotation = dir.angle()
 
 # =============================================================== steering
 func _keys() -> Vector2:
@@ -314,7 +368,7 @@ func _keys() -> Vector2:
 	return k
 
 func max_speed() -> float:
-	return MAX_SPEED + 6.0 * float(VF.boats_owned)      # better boats are a little quicker
+	return MAX_SPEED + BOAT_SPEED * float(VF.boats_owned)
 
 ## true while you steer, drag or are mid-voyage: no casting then (vf_main._do_cast)
 func busy() -> bool:
@@ -331,6 +385,7 @@ func _unhandled_input(e: InputEvent) -> void:
 				return
 			if hit_boat(e.position) and not stage.on_resident(e.position):
 				dragging = true
+				_drag_at = e.position
 				_drag_to = stage.to_scene(e.position)
 				_grab = _drag_to - stage.boat_pos
 				_press_ms = Time.get_ticks_msec()
@@ -344,7 +399,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 	elif e is InputEventMouseMotion:
 		if dragging:
-			_drag_to = stage.to_scene(e.position)
+			_drag_at = e.position
 			get_viewport().set_input_as_handled()
 		elif not main.is_touch():
 			var on: bool = state == "idle" and not main.overlay.visible and hit_boat(e.position)
@@ -360,6 +415,7 @@ func _steer(delta: float) -> void:
 	var steering := false
 	var top := max_speed()
 	if dragging:
+		_drag_to = stage.to_scene(_drag_at)
 		var to: Vector2 = _drag_to - _grab - stage.boat_pos
 		var d := to.length()
 		if d > 14.0: want = to / d * minf(top, (d - 14.0) * 2.6)
@@ -377,10 +433,14 @@ func _steer(delta: float) -> void:
 			# a boat goes where its bow points: the engine pushes along the hull (gently while it's still
 			# swinging round, so it sails an arc instead of backing up), the keel takes out the sideways slide
 			var h := _along().normalized()
-			vel = vel.move_toward(h * want.length() * maxf(h.dot(want.normalized()), 0.25), ACCEL * delta)
+			var line := h.dot(want.normalized())
+			var straight: bool = line > 0.96 and want.length() > top * 0.95 and vel.length() > top * 0.8
+			_run = move_toward(_run, 1.0 if straight else 0.0, delta * (0.6 if straight else 1.4))
+			vel = vel.move_toward(h * want.length() * maxf(line, 0.3) * (1.0 + FULL_AHEAD * _run), ACCEL * delta)
 	else:
+		_run = move_toward(_run, 0.0, delta * 1.4)
 		vel *= exp(-COAST * delta)
-		if vel.length() < 4.0: vel = Vector2.ZERO
+		if vel.length() < 6.0: vel = Vector2.ZERO
 	if _brake > 0.0:
 		_brake -= delta
 		vel *= exp(-12.0 * delta)
@@ -395,6 +455,9 @@ func _steer(delta: float) -> void:
 	if side != 0 and lanes.has(side) and absf(vel.x) > 25.0 and _edge_open(side, p.y):
 		_reach_lane(side)
 		return
+	if (side != 0 and absf(vel.x) > 60.0) or (vel.y > 60.0 and p.y + step.y >= lim.end.y):
+		if _t - _end_t > 9.0 and not stage.talking(): stage.say(END_LINES.pick_random(), 3.0)
+		_end_t = _t
 	_move(step, delta)
 
 ## move with the hull kept in the water; deflect along the shore instead of sticking
@@ -502,6 +565,7 @@ func _enter(edge: int) -> void:
 		stage.update_home()
 		return
 	stage.boat_pos = Vector2(_edge_x(edge) + edge * r.x * 1.1, y)
+	stage.snap_camera()
 	_arrive_to = Vector2(_edge_x(edge) - edge * (r.x + 200.0), y)
 	vel = Vector2(-edge * max_speed(), 0.0)
 	state = "arriving"
@@ -554,6 +618,7 @@ func _process(delta: float) -> void:
 	_tick_boat(delta)
 	_tick_wake(delta)
 	_place_signs(delta)
+	_place_marks(delta)
 	_tick_hint(delta)
 	var k := clampf(1.0 - absf(wipe_k - 1.0) * 2.4, 0.0, 1.0) if wipe_k > 0.0 else 0.0
 	_wipe_box.visible = k > 0.0
@@ -571,7 +636,7 @@ func _tick_heading(delta: float) -> void:
 	_to_side = maxf(0.0, _to_side - delta)
 	var yaw: float = stage.boat_yaw
 	var to := yaw
-	var rate := clampf(36000.0 / _hull(0).r.x, 150.0, 340.0)
+	var rate := clampf(30000.0 / _hull(0).r.x, 110.0, 250.0)
 	var dir := _steering_to if state == "idle" else vel
 	if _to_side > 0.0 or (dir.length() < 20.0 and vel.length() < 40.0):
 		to = 0.0 if cos(deg_to_rad(yaw)) >= 0.0 else 180.0
@@ -581,8 +646,12 @@ func _tick_heading(delta: float) -> void:
 	var d := rad_to_deg(angle_difference(deg_to_rad(yaw), deg_to_rad(to)))
 	if absf(d) > 170.0:                                       # about-turn: bow past the camera, the side you see best
 		d = -absf(d) if cos(deg_to_rad(yaw)) >= 0.0 else absf(d)
-	stage.boat_yaw = wrapf(yaw + clampf(d, -rate * delta, rate * delta), -180.0, 180.0)
-	var lean: float = clampf(d / 50.0, -1.0, 1.0) * 0.04 * stage.facing
+	if _to_side > 0.0:
+		_turn_v = clampf(d / maxf(delta, 0.001), -rate, rate)
+	else:                                                     # (it leans into a turn and eases out of it)
+		_turn_v = lerpf(_turn_v, clampf(d * 4.0, -rate, rate), 1.0 - exp(-7.0 * delta))
+	stage.boat_yaw = wrapf(yaw + _turn_v * delta, -180.0, 180.0)
+	var lean: float = clampf(_turn_v / 150.0, -1.0, 1.0) * 0.05 * stage.facing
 	stage.boat_lean = lerpf(stage.boat_lean, lean, 1.0 - exp(-5.0 * delta))
 	if stage.facing != _seen_facing:
 		_seen_facing = stage.facing
@@ -622,7 +691,7 @@ func _tick_wake(delta: float) -> void:
 		_wake_acc = 0.0
 		var along := _along()
 		_wake.append({"p": stage.boat_pos - along * 0.9, "n": (vel / speed).orthogonal(), "t": 0.0,
-			"k": clampf(speed / MAX_SPEED, 0.0, 1.0)})
+			"k": clampf(speed / MAX_SPEED, 0.0, 1.6)})
 
 func _draw_layer() -> void:
 	_draw_lanes()
@@ -633,17 +702,17 @@ func _draw_layer() -> void:
 		var cols := PackedColorArray()
 		for w in _wake:
 			var age: float = w.t / WAKE_LIFE
-			var spread: float = 12.0 + w.t * 78.0
+			var spread: float = 12.0 + w.t * (60.0 + 34.0 * w.k)
 			left.append(w.p + w.n * spread)
 			right.append(w.p - w.n * spread)
-			cols.append(Color(1, 1, 1, pow(1.0 - age, 2.2) * 0.55 * w.k))
+			cols.append(Color(1, 1, 1, minf(pow(1.0 - age, 2.2) * 0.55 * w.k, 0.8)))
 		layer.draw_polyline_colors(left, cols, 2.0, true)
 		layer.draw_polyline_colors(right, cols, 2.0, true)
 		# ... and churned foam right behind the stern
 		for w in _wake:
 			var age: float = w.t / 0.55
 			if age >= 1.0: continue
-			var rad: float = 7.0 + age * 12.0
+			var rad: float = (7.0 + age * 12.0) * maxf(w.k, 0.6)
 			layer.draw_circle(w.p + w.n * sin(w.t * 9.0 + w.p.x) * 4.0, rad, Color(1, 1, 1, (1.0 - age) * 0.16 * w.k))
 	var speed := vel.length()
 	if speed > 60.0 and wipe_k == 0.0:
@@ -652,6 +721,7 @@ func _draw_layer() -> void:
 		var bow := _bow()
 		var a := clampf(speed / MAX_SPEED, 0.0, 1.0) * 0.5
 		layer.draw_arc(bow - dir * 14.0, 22.0, dir.angle() - 1.2, dir.angle() + 1.2, 16, Color(1, 1, 1, a), 2.5, true)
+		if _run > 0.4 and stage._fx_on and randf() < 0.3: stage._spray(bow, 2, 0.35 + 0.3 * _run)      # at full speed she throws spray
 
 ## faint chevrons drifting out along open lanes, so you know you can sail that way
 func _draw_lanes() -> void:
@@ -889,6 +959,86 @@ func capture_test(dir: String) -> void:
 	await _wait(3.2)
 	print("SAIL hint state=%d shown=%s vel=%s boat=%s" % [_hint_state, _hint.visible, vel.round(), stage.boat_pos.round()])
 	await main._shot(dir + "/sail12_hint_touch.png")
+
+## godot --path . -- --capture=DIR --sea-test [--sea-biome=Ocean]: the open sea. Every island of every biome with the boat beside and
+## behind it, ducks picked up by sailing over them and taken home, the edges of the world, and how fast it goes. Prints SEA lines.
+func sea_test(dir: String) -> void:
+	VF.tutorial = 99
+	VF.level = 3000
+	VF.boats_owned = 3
+	VF.changed.emit()
+	var only := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--sea-biome="): only = a.get_slice("=", 1)
+	await _wait(1.5)
+	var fails := 0
+	for b in VFData.BIOME_ORDER:
+		if only != "" and b != only: continue
+		VF.biome = b
+		VF.changed.emit()
+		await _wait(0.8)
+		var slug: String = VFData.slug(b)
+		await main._shot(dir + "/sea_%s_0_bay.png" % slug)
+		if stage.isles.size() != 3: fails += 1
+		for i in stage.isles.size():
+			var isle: Dictionary = stage.isles[i]
+			if _fits(isle.mid): fails += 1                          # (no sailing over land)
+			var side := 1.0 if (isle.mid as Vector2).x < stage.WORLD.get_center().x else -1.0
+			var at := Vector2.INF
+			for r in range(200, 620, 20):
+				var q: Vector2 = isle.mid + (Vector2(side * r, 20.0) if i != 1 else Vector2(side * 30.0, -r))
+				if _fits(q):
+					at = q
+					break
+			if at == Vector2.INF:
+				fails += 1
+				print("SEA %s island %d: no room for the boat beside it" % [b, i])
+				continue
+			stage.boat_pos = at
+			vel = Vector2.ZERO
+			stage.snap_camera()
+			stage.update_home()
+			await _wait(0.5)
+			if not stage.open_water(stage._bobber_home): fails += 1
+			print("SEA %s island %d at %s: boat %s, float %s, behind it: %s" % [b, i, isle.mid, at.round(), stage._bobber_home.round(), isle.top.visible])
+			await main._shot(dir + "/sea_%s_%d.png" % [slug, i + 1])
+	# ducks: over two of them, then home
+	stage.boat_pos = Vector2(760, 1300)
+	stage.snap_camera()
+	stage._floaters.clear()
+	stage._ducklings.clear()
+	var ducks: int = VF.ducks
+	for dx in [330.0, 560.0]:
+		stage._floaters.append({"kind": "duck", "tex": stage._tex("life/duck.png"), "pos": stage.boat_pos + Vector2(dx, 0), "vel": Vector2.ZERO, "t": 1.0, "ph": 0.0, "dir": 1.0})
+	_key(KEY_D, true)
+	await _wait(2.0)
+	var fast := vel.length()
+	await main._shot(dir + "/sea_ducks.png")
+	_key(KEY_D, false)
+	print("SEA ducks: %d picked up, %d following, %.0f px/s (top %.0f)" % [VF.ducks - ducks, stage._ducklings.size(), fast, max_speed()])
+	if VF.ducks - ducks != 2 or stage._ducklings.size() != 2: fails += 1
+	var money: float = VF.money
+	var shop: Rect2 = stage._shop_rect()
+	stage.boat_pos = Vector2(shop.get_center().x, 900.0)
+	vel = Vector2.ZERO
+	stage.snap_camera()
+	_key(KEY_W, true)
+	await _wait(2.2)
+	_key(KEY_W, false)
+	await main._shot(dir + "/sea_home.png")
+	print("SEA home: %d still following, +%.0f money, boat %s, shop %s" % [stage._ducklings.size(), VF.money - money, stage.boat_pos.round(), shop])
+	if not stage._ducklings.is_empty(): fails += 1
+	# the end of the map
+	stage.boat_pos = Vector2(780, stage.WORLD.end.y - 420.0)
+	stage.snap_camera()
+	stage._say_t = 0.0
+	_key(KEY_S, true)
+	await _wait(2.2)
+	_key(KEY_S, false)
+	print("SEA end of the map: boat %s, he says '%s'" % [stage.boat_pos.round(), stage._say_text])
+	await main._shot(dir + "/sea_end.png")
+	if not stage._say_text in END_LINES: fails += 1
+	print("SEA %s (%d failures)" % ["PASS" if fails == 0 else "FAILED", fails])
 
 ## godot --path . --resolution 1280x720 --write-movie OUT.avi --fixed-fps 30 -- --capture=DIR --turn-test : the boat
 ## steered with real keys: about-turns, up, down and round. Prints where it is pointing as it goes.

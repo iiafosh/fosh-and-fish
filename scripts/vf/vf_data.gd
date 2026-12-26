@@ -655,7 +655,7 @@ const STARTER_GOALS := [
 	{"id": "steel", "text": "Buy the Steel Rod", "stat": "rods", "goal": 3, "reward": {"money": 1200}},
 	{"id": "boat", "text": "Buy your first boat (Rowboat)", "stat": "boats", "goal": 1, "reward": {"money": 1500}},
 	{"id": "lv10", "text": "Reach level 10 — chests & boosts unlock", "stat": "level", "goal": 10, "reward": {"chest": "epic", "gold": 12, "emerald": 6}},
-	{"id": "crew", "text": "Hire a crew: they fish for you (Menu - Fleet)", "stat": "crews", "goal": 1, "reward": {"chest": "rare"}},
+	{"id": "crew", "text": "Hire a crew: they fish for you (Shop - Fleet)", "stat": "crews", "goal": 1, "reward": {"chest": "rare"}},
 	# (these two say FIRST_REBIRTH_LEVEL and FIRST_REBIRTH_MONEY: tests/vf_sim_test.gd checks they match)
 	{"id": "lv60", "text": "Reach level 60: your first rebirth is close", "stat": "level", "goal": FIRST_REBIRTH_LEVEL, "reward": {"chest": "rare"}},
 	{"id": "rebirth", "text": "Your first rebirth: have $5M and every charm maxed, then Menu - Prestige", "stat": "prestige", "goal": 1, "reward": {"chest": "legendary"}},
@@ -833,6 +833,7 @@ const OFFLINE_MIN := 120.0
 
 ## The daily reward (the bot's /daily, here from level DAILY_LEVEL) also pays a 7-day calendar: claim every
 ## day (within 48 hours, or the streak starts over) to move along it; day 7 is the big one, then it repeats.
+const DAILY_EVERY := 20.0 * 3600.0       # (not 24 hours: whoever plays at the same time every day would find it a little later each day)
 const DAILY_LEVEL := 3
 const CALENDAR := [
 	{"name": "Bag of Money", "money_levels": 2, "icon": "money"},
